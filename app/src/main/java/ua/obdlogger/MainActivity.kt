@@ -30,6 +30,13 @@ class MainActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var store: LogStore
     private lateinit var statusView: TextView
+    private lateinit var infoBtn: Button
+    private lateinit var infoView: TextView
+    private var infoShown = false
+    private lateinit var speedTile: TextView
+    private lateinit var rpmTile: TextView
+    private lateinit var fuelTile: TextView
+    private lateinit var fuelLabel: TextView
     private lateinit var liveView: TextView
     private lateinit var toggleBtn: Button
     private lateinit var spinner: Spinner
@@ -80,6 +87,13 @@ class MainActivity : Activity() {
             insets
         }
 
+        // Три плитки згори: швидкість, оберти, миттєва витрата.
+        val tiles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        speedTile = tile(tiles, "км/год").first
+        rpmTile = tile(tiles, "об/хв").first
+        tile(tiles, "л/год").also { fuelTile = it.first; fuelLabel = it.second }
+        root.addView(tiles, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
         spinner = Spinner(this)
         spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
@@ -95,6 +109,15 @@ class MainActivity : Activity() {
         statusView = TextView(this).apply { textSize = 14f; setPadding(0, px(8), 0, px(8)) }
         root.addView(statusView)
 
+        infoBtn = button("Інформація про обмін ▸") {
+            infoShown = !infoShown
+            infoView.visibility = if (infoShown) View.VISIBLE else View.GONE
+            infoBtn.text = if (infoShown) "Інформація про обмін ▾" else "Інформація про обмін ▸"
+        }
+        root.addView(infoBtn)
+        infoView = TextView(this).apply { textSize = 14f; setPadding(0, px(4), 0, px(8)); visibility = View.GONE }
+        root.addView(infoView)
+
         liveView = TextView(this).apply { typeface = Typeface.MONOSPACE; textSize = 18f }
         root.addView(liveView)
 
@@ -105,16 +128,64 @@ class MainActivity : Activity() {
         setContentView(ScrollView(this).apply { addView(root) })
     }
 
+    /** Плитка: велике число + підпис. Повертає (число, підпис). */
+    private fun tile(parent: LinearLayout, label: String): Pair<TextView, TextView> {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            setPadding(px(4), px(10), px(4), px(10))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = px(12).toFloat()
+                setColor(0x22888888)
+            }
+        }
+        val value = TextView(this).apply {
+            text = "—"; textSize = 30f; setTypeface(typeface, Typeface.BOLD)
+            gravity = android.view.Gravity.CENTER
+        }
+        val lbl = TextView(this).apply { text = label; textSize = 13f; gravity = android.view.Gravity.CENTER }
+        box.addView(value); box.addView(lbl)
+        val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            setMargins(px(4), 0, px(4), px(12))
+        }
+        parent.addView(box, lp)
+        return value to lbl
+    }
+
     private fun refresh() {
         toggleBtn.text = if (LoggerState.running) "Стоп" else "Старт"
         statusView.text = buildString {
             append(if (LoggerState.running) "● " else "○ ").append(LoggerState.status)
-            if (LoggerState.hz > 0) append(String.format(Locale.US, " · %.1f Гц", LoggerState.hz))
-            if (LoggerState.adapter.isNotEmpty()) append("\nАдаптер: ").append(LoggerState.adapter)
-            if (LoggerState.protocol.isNotEmpty()) append(" · протокол ").append(LoggerState.protocol)
-            if (LoggerState.supported.isNotEmpty()) append("\nПідтримує: ").append(LoggerState.supported)
+        }
+        infoView.text = buildString {
+            append("Частота опитування: ")
+            append(if (LoggerState.hz > 0) String.format(Locale.US, "%.1f Гц", LoggerState.hz) else "—")
+            append("\nАдаптер: ").append(LoggerState.adapter.ifEmpty { "—" })
+            append("\nПротокол: ").append(LoggerState.protocol.ifEmpty { "—" })
+            append("\nПідтримує: ").append(LoggerState.supported.ifEmpty { "—" })
+            LoggerState.chunkName?.let { append("\nПоточний файл: ").append(it) }
         }
         liveView.text = LoggerState.live
+
+        val v = LoggerState.values
+        if (v == null) {
+            speedTile.text = "—"; rpmTile.text = "—"; fuelTile.text = "—"; fuelLabel.text = "л/год"
+        } else {
+            val sp = Fuel.speed(v)
+            val rpm = Fuel.rpm(v)
+            speedTile.text = if (sp.isNaN()) "—" else String.format(Locale.US, "%.0f", sp)
+            rpmTile.text = if (rpm.isNaN()) "—" else String.format(Locale.US, "%.0f", rpm)
+            val lph = Fuel.litersPerHour(v)
+            if (lph == null) {
+                fuelTile.text = "—"; fuelLabel.text = "л/год"
+            } else if (!sp.isNaN() && sp >= 5) {
+                fuelTile.text = String.format(Locale.US, "%.1f", lph * 100.0 / sp)
+                fuelLabel.text = "л/100 км ≈"
+            } else {
+                fuelTile.text = String.format(Locale.US, "%.1f", lph)
+                fuelLabel.text = "л/год ≈"
+            }
+        }
     }
 
     private fun hasBtPerm() = checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
@@ -137,8 +208,15 @@ class MainActivity : Activity() {
             spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Немає дозволу Bluetooth"))
             return
         }
+        val btAdapter = getSystemService(BluetoothManager::class.java)?.adapter
+        if (btAdapter == null || !btAdapter.isEnabled) {
+            // Коли Bluetooth вимкнено, Android не віддає список спарених — не скидаємо вибір.
+            addresses = emptyList()
+            spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Bluetooth вимкнено"))
+            return
+        }
         val bonded = try {
-            getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices?.toList() ?: emptyList()
+            btAdapter.bondedDevices?.toList() ?: emptyList()
         } catch (_: SecurityException) { emptyList() }
         val obdLike = Regex("OBD|ELM|V-?LINK|VGATE|ICAR|KONNWEI|SCAN", RegexOption.IGNORE_CASE)
         val sorted = bonded.sortedBy { if (obdLike.containsMatchIn(it.name ?: "")) 0 else 1 }

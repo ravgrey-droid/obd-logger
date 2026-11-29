@@ -255,6 +255,7 @@ class LoggerService : Service() {
                     rateT = now
                     rateN = 0
                 }
+                LoggerState.values = s.v
                 LoggerState.live = cols.joinToString("\n") { "${Pids.label(it)}: ${Pids.fmt(it, s.v[it])}" }
                 updateNotification(force = false)
 
@@ -271,6 +272,7 @@ class LoggerService : Service() {
             }
             releaseWake()
             LoggerState.live = ""
+            LoggerState.values = null
             LoggerState.hz = 0.0
         }
     }

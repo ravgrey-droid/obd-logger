@@ -28,6 +28,8 @@ object LoggerState {
     @Volatile var running = false
     @Volatile var status = "Зупинено"
     @Volatile var live = ""
+    /** Останні значення всіх колонок (для плиток на екрані). */
+    @Volatile var values: DoubleArray? = null
     @Volatile var hz = 0.0
     @Volatile var adapter = ""
     @Volatile var protocol = ""
