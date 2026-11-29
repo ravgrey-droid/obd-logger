@@ -26,21 +26,23 @@ jobs:
       - name: Build
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
+      # Ім'я APK з версією і номером збірки, напр. obd-logger-v0.1-build4.apk
       - name: Rename
-        run: cp app/build/outputs/apk/debug/app-debug.apk obd-logger.apk
+        run: |
+          echo "APK=obd-logger-v0.1-build${{ github.run_number }}.apk" >> $GITHUB_ENV
+          cp app/build/outputs/apk/debug/app-debug.apk obd-logger-v0.1-build${{ github.run_number }}.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: obd-logger-apk
-          path: obd-logger.apk
+          path: ${{ env.APK }}
 
-      # Реліз "latest" — APK можна завантажити прямо з телефона за постійним посиланням:
-      # https://github.com/<логін>/<репозиторій>/releases/latest/download/obd-logger.apk
+      # Реліз "latest" — сторінка з останнім APK: https://github.com/<логін>/<репозиторій>/releases/latest
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest obd-logger.apk \
-            --title "OBD Логер, збірка ${{ github.run_number }}" \
+          gh release create latest "$APK" \
+            --title "OBD Логер v0.1, збірка ${{ github.run_number }}" \
             --notes "Автоматична збірка з коміту ${{ github.sha }}"

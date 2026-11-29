@@ -33,7 +33,7 @@
 
 ## Збірка
 GitHub Actions (`.github/workflows/build.yml`) на кожен push у `main` збирає APK і публікує реліз `latest`:
-`https://github.com/<логін>/<репозиторій>/releases/latest/download/obd-logger.apk`.
+`https://github.com/<логін>/<репозиторій>/releases/latest` (файл `obd-logger-v0.1-buildN.apk`).
 APK підписано постійним ключем із `keystore/` (лише для особистого використання), тож нові версії ставляться поверх.
 
 Локально: Android Studio → Open → Run, або `gradle :app:assembleDebug` (JDK 17, Android SDK 34).
