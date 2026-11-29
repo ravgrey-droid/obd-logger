@@ -33,4 +33,7 @@ object LoggerState {
     @Volatile var protocol = ""
     @Volatile var supported = ""
     @Volatile var filesVersion = 0
+    /** Поточний відкритий шматок логу (для копії в архів перед відправкою). */
+    @Volatile var chunkUri: android.net.Uri? = null
+    @Volatile var chunkName: String? = null
 }

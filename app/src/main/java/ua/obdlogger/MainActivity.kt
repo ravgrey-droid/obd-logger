@@ -98,7 +98,7 @@ class MainActivity : Activity() {
         liveView = TextView(this).apply { typeface = Typeface.MONOSPACE; textSize = 18f }
         root.addView(liveView)
 
-        root.addView(button("Надіслати останній лог") { shareLast() })
+        root.addView(button("Надіслати архів логів") { shareArchive() })
         root.addView(button("Bluetooth (спарити адаптер)") { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) })
         root.addView(button("Дозволити роботу у фоні") { askBattery() })
 
@@ -163,14 +163,21 @@ class MainActivity : Activity() {
         LoggerService.start(this)
     }
 
-    private fun shareLast() {
-        val f = store.list().firstOrNull()
-        if (f == null) { toast("Логів ще немає"); return }
-        val i = Intent(Intent.ACTION_SEND)
-            .setType("text/csv")
-            .putExtra(Intent.EXTRA_STREAM, f.uri)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        startActivity(Intent.createChooser(i, f.name))
+    /** Спершу кладе поточний шматок у архів, потім ділиться найсвіжішим архівом дня. */
+    private fun shareArchive() {
+        toast("Готую архів…")
+        Thread {
+            store.snapshotCurrent()
+            val f = store.latestArchive()
+            runOnUiThread {
+                if (f == null) { toast("Логів ще немає"); return@runOnUiThread }
+                val i = Intent(Intent.ACTION_SEND)
+                    .setType("application/zip")
+                    .putExtra(Intent.EXTRA_STREAM, f.uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                startActivity(Intent.createChooser(i, f.name))
+            }
+        }.start()
     }
 
     @SuppressLint("BatteryLife")

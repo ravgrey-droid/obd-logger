@@ -21,7 +21,7 @@ import java.util.Locale
 import java.util.UUID
 
 /**
- * Фоновий сервіс: підключення до ELM327, опитування параметрів, запис у trip_*.csv.
+ * Фоновий сервіс: підключення до ELM327, опитування параметрів, запис у trip_*.csv, щогодини — в архів дня obd_*.zip.
  */
 class LoggerService : Service() {
 
@@ -206,7 +206,10 @@ class LoggerService : Service() {
         LoggerState.supported = active.joinToString(", ") { Pids.all[it].col }
         acquireWake()
         val cols = active + Pids.VOLT
-        val trip = try { store.openTrip(cols, prefs.car) } catch (_: Exception) { null }
+        try { store.archiveOrphans() } catch (_: Exception) {}
+        val sessionStart = System.currentTimeMillis()
+        var part = 1
+        var trip = try { store.openTrip(cols, prefs.car, sessionStart, part) } catch (_: Exception) { null }
         setStatus(if (trip != null) "Пишу лог · протокол ${elm.protocol}" else "Читаю (файл логу не створено!) · протокол ${elm.protocol}")
 
         val v = DoubleArray(Pids.N) { Double.NaN }
@@ -233,6 +236,16 @@ class LoggerService : Service() {
                 fails = 0
                 val s = Sample(System.currentTimeMillis(), v.copyOf())
                 trip?.write(s)
+                // Щогодини: закрити шматок, перенести в архів дня, почати новий.
+                val cur = trip
+                if (cur != null && store.hourChanged(cur.chunkStart, s.t)) {
+                    cur.close()
+                    LoggerState.chunkUri = null
+                    LoggerState.chunkName = null
+                    store.archiveChunk(cur.uri, cur.name)
+                    part++
+                    trip = try { store.openTrip(cols, prefs.car, sessionStart, part) } catch (_: Exception) { null }
+                }
                 cycle++
 
                 rateN++
@@ -250,7 +263,12 @@ class LoggerService : Service() {
             }
         } catch (_: InterruptedException) {
         } finally {
-            trip?.close()
+            trip?.let {
+                it.close()
+                LoggerState.chunkUri = null
+                LoggerState.chunkName = null
+                store.archiveChunk(it.uri, it.name)
+            }
             releaseWake()
             LoggerState.live = ""
             LoggerState.hz = 0.0
