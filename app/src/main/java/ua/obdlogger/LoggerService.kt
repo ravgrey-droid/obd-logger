@@ -5,7 +5,6 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.RemoteInput
 import android.app.Service
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
@@ -14,30 +13,23 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import java.io.IOException
+import java.util.Locale
 import java.util.UUID
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 
+/**
+ * Фоновий сервіс: підключення до ELM327, опитування параметрів, запис у trip_*.csv.
+ */
 class LoggerService : Service() {
 
     companion object {
         const val ACTION_START = "ua.obdlogger.START"
         const val ACTION_STOP = "ua.obdlogger.STOP"
-        const val ACTION_MARK = "ua.obdlogger.MARK"
-        const val ACTION_NOTE = "ua.obdlogger.NOTE"
-        const val EXTRA_EVENT = "event"
-        const val EXTRA_TEXT = "text"
-        const val KEY_NOTE = "note"
 
         private const val CH_STATUS = "status"
-        private const val CH_EVENTS = "events"
         private const val NOTIF_ID = 1
         private val SPP: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
@@ -45,24 +37,17 @@ class LoggerService : Service() {
             ctx.startForegroundService(Intent(ctx, LoggerService::class.java).setAction(ACTION_START))
         }
 
-        fun send(ctx: Context, action: String, block: Intent.() -> Unit = {}) {
-            val i = Intent(ctx, LoggerService::class.java).setAction(action).apply(block)
-            ctx.startService(i)
+        fun stop(ctx: Context) {
+            ctx.startService(Intent(ctx, LoggerService::class.java).setAction(ACTION_STOP))
         }
     }
 
     private lateinit var prefs: Prefs
-    private lateinit var store: EventStore
+    private lateinit var store: LogStore
     private lateinit var nm: NotificationManager
-    private val buffer = ArrayDeque<Sample>()
-    private val pending = ArrayList<PendingEvent>()
-    private val done = LinkedHashMap<Int, PendingEvent>()
-    private val ids = AtomicInteger((System.currentTimeMillis() / 1000 % 100000).toInt())
-    private val scheduler = Executors.newSingleThreadScheduledExecutor()
     private var worker: Thread? = null
     @Volatile private var running = false
     @Volatile private var socket: BluetoothSocket? = null
-    @Volatile private var trip: TripWriter? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var lastNotif = 0L
 
@@ -71,18 +56,14 @@ class LoggerService : Service() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
-        store = EventStore(this)
+        store = LogStore(this)
         nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CH_STATUS, "Стан логера", NotificationManager.IMPORTANCE_LOW)
         )
-        nm.createNotificationChannel(
-            NotificationChannel(CH_EVENTS, "Події", NotificationManager.IMPORTANCE_DEFAULT)
-        )
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "obdlogger:poll")
             .apply { setReferenceCounted(false) }
-        scheduler.scheduleWithFixedDelay(Runnable { finalizeDue() }, 2, 2, TimeUnit.SECONDS)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -97,10 +78,6 @@ class LoggerService : Service() {
             return START_NOT_STICKY
         }
         if (!goForeground()) return START_NOT_STICKY
-        when (action) {
-            ACTION_MARK -> mark()
-            ACTION_NOTE -> note(intent!!)
-        }
         if (worker == null) {
             running = true
             LoggerState.running = true
@@ -123,10 +100,10 @@ class LoggerService : Service() {
         worker?.interrupt()
         closeSocket()
         worker = null
-        finalizeAll()
         LoggerState.running = false
         LoggerState.status = "Зупинено"
         LoggerState.live = ""
+        LoggerState.hz = 0.0
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -135,78 +112,9 @@ class LoggerService : Service() {
         running = false
         worker?.interrupt()
         closeSocket()
-        finalizeAll()
-        scheduler.shutdownNow()
         releaseWake()
         LoggerState.running = false
         super.onDestroy()
-    }
-
-    // ---------------- Події ----------------
-
-    private fun mark() {
-        val ev = PendingEvent(ids.incrementAndGet(), System.currentTimeMillis(), prefs.minutesBefore, prefs.minutesAfter)
-        synchronized(pending) { pending.add(ev) }
-        LoggerState.lastEventId = ev.id
-        trip?.mark(ev.mark, ev.id)
-        beep()
-        val msg = if (ev.after > 0) "Записую ще ${ev.after} хв, потім збережу" else "Зберігаю…"
-        eventNotification(ev, "⚠ Подію позначено", msg)
-        if (ev.after == 0) scheduler.execute(Runnable { finalizeDue() })
-    }
-
-    private fun note(intent: Intent) {
-        val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_NOTE)?.toString()
-            ?: intent.getStringExtra(EXTRA_TEXT)
-        val id = intent.getIntExtra(EXTRA_EVENT, LoggerState.lastEventId)
-        if (text.isNullOrBlank()) return
-        val p = synchronized(pending) { pending.firstOrNull { it.id == id } }
-        if (p != null) {
-            synchronized(p.notes) { p.notes.add(text) }
-            eventNotification(p, "⚠ Подію позначено", "Примітку додано: $text")
-            return
-        }
-        val d = synchronized(done) { done[id] } ?: return
-        val uri = d.uri ?: return
-        store.appendNote(uri, text)
-        eventNotification(d, "Подію збережено", "Примітку додано: $text")
-    }
-
-    private fun finalizeDue() {
-        val now = System.currentTimeMillis()
-        val due = synchronized(pending) {
-            pending.filter { it.until <= now }.also { pending.removeAll(it.toSet()) }
-        }
-        due.forEach { finalizeEvent(it) }
-    }
-
-    private fun finalizeAll() {
-        val all = synchronized(pending) { pending.toList().also { pending.clear() } }
-        all.forEach { finalizeEvent(it) }
-    }
-
-    private fun finalizeEvent(ev: PendingEvent) {
-        val from = ev.mark - ev.before * 60_000L
-        val rows = synchronized(buffer) { buffer.filter { it.t in from..ev.until } }
-        val uri = try { store.writeEvent(ev, rows, prefs.car) } catch (e: Exception) { null }
-        ev.uri = uri
-        synchronized(done) {
-            done[ev.id] = ev
-            while (done.size > 20) done.remove(done.keys.first())
-        }
-        if (uri != null) {
-            eventNotification(ev, "Подію збережено", "${ev.name} · ${rows.size} рядків · Download/OBDLogger")
-        } else {
-            eventNotification(ev, "Помилка збереження події", "Не вдалося записати файл")
-        }
-    }
-
-    private fun beep() {
-        try {
-            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90)
-            tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 400)
-            scheduler.schedule(Runnable { tg.release() }, 1, TimeUnit.SECONDS)
-        } catch (_: Exception) {}
     }
 
     // ---------------- Опитування ----------------
@@ -262,7 +170,7 @@ class LoggerService : Service() {
                 elm.init()
                 LoggerState.adapter = elm.version
                 while (running) {
-                    setStatus("Адаптер підключено · чекаю ЕБУ (запалювання)")
+                    setStatus("Адаптер підключено · чекаю ЕБУ (увімкніть запалювання)")
                     if (elm.connectEcu()) {
                         ecuSilentSince = 0
                         session(elm)
@@ -280,8 +188,6 @@ class LoggerService : Service() {
                 if (running) setStatus("Зв'язок втрачено: ${e.message}")
             } finally {
                 releaseWake()
-                trip?.close()
-                trip = null
             }
             closeSocket()
             if (!running) break
@@ -300,8 +206,8 @@ class LoggerService : Service() {
         LoggerState.supported = active.joinToString(", ") { Pids.all[it].col }
         acquireWake()
         val cols = active + Pids.VOLT
-        trip = if (prefs.tripLog) try { store.openTrip(cols, prefs.car) } catch (_: Exception) { null } else null
-        setStatus("Пишу · протокол ${elm.protocol}")
+        val trip = try { store.openTrip(cols, prefs.car) } catch (_: Exception) { null }
+        setStatus(if (trip != null) "Пишу лог · протокол ${elm.protocol}" else "Читаю (файл логу не створено!) · протокол ${elm.protocol}")
 
         val v = DoubleArray(Pids.N) { Double.NaN }
         var cycle = 0
@@ -326,7 +232,6 @@ class LoggerService : Service() {
                 }
                 fails = 0
                 val s = Sample(System.currentTimeMillis(), v.copyOf())
-                addSample(s)
                 trip?.write(s)
                 cycle++
 
@@ -346,18 +251,9 @@ class LoggerService : Service() {
         } catch (_: InterruptedException) {
         } finally {
             trip?.close()
-            trip = null
             releaseWake()
             LoggerState.live = ""
             LoggerState.hz = 0.0
-        }
-    }
-
-    private fun addSample(s: Sample) {
-        val keepMs = maxOf(10, prefs.minutesBefore + prefs.minutesAfter + 1) * 60_000L
-        synchronized(buffer) {
-            buffer.addLast(s)
-            while (buffer.isNotEmpty() && buffer.first().t < s.t - keepMs) buffer.removeFirst()
         }
     }
 
@@ -371,25 +267,19 @@ class LoggerService : Service() {
 
     // ---------------- Сповіщення ----------------
 
-    private fun servicePI(action: String, req: Int, mutable: Boolean = false, extra: Intent.() -> Unit = {}): PendingIntent {
-        val i = Intent(this, LoggerService::class.java).setAction(action).apply(extra)
-        val f = PendingIntent.FLAG_UPDATE_CURRENT or
-            if (mutable) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE
-        return PendingIntent.getService(this, req, i, f)
-    }
-
-    private fun openAppPI(): PendingIntent = PendingIntent.getActivity(
-        this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
-    )
-
-    private fun icon() = Icon.createWithResource(this, R.drawable.ic_stat)
-
     private fun statusNotification(): Notification {
         val text = buildString {
             append(LoggerState.status)
-            if (LoggerState.hz > 0) append(String.format(java.util.Locale.US, " · %.1f Гц", LoggerState.hz))
+            if (LoggerState.hz > 0) append(String.format(Locale.US, " · %.1f Гц", LoggerState.hz))
         }
         val big = if (LoggerState.live.isNotEmpty()) text + "\n" + LoggerState.live.lines().take(6).joinToString(" · ") else text
+        val openApp = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopPI = PendingIntent.getService(
+            this, 2, Intent(this, LoggerService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
         return Notification.Builder(this, CH_STATUS)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("OBD Логер")
@@ -397,9 +287,8 @@ class LoggerService : Service() {
             .setStyle(Notification.BigTextStyle().bigText(big))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setContentIntent(openAppPI())
-            .addAction(Notification.Action.Builder(icon(), "⚠ ПРОБЛЕМА", servicePI(ACTION_MARK, 1)).build())
-            .addAction(Notification.Action.Builder(icon(), "Стоп", servicePI(ACTION_STOP, 2)).build())
+            .setContentIntent(openApp)
+            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat), "Стоп", stopPI).build())
             .apply {
                 if (android.os.Build.VERSION.SDK_INT >= 31)
                     setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
@@ -413,20 +302,5 @@ class LoggerService : Service() {
         if (!force && now - lastNotif < 5000) return
         lastNotif = now
         try { nm.notify(NOTIF_ID, statusNotification()) } catch (_: Exception) {}
-    }
-
-    private fun eventNotification(ev: PendingEvent, title: String, text: String) {
-        val ri = RemoteInput.Builder(KEY_NOTE).setLabel("Що сталося? (можна голосом)").build()
-        val notePI = servicePI(ACTION_NOTE, 1000 + ev.id, mutable = true) { putExtra(EXTRA_EVENT, ev.id) }
-        val n = Notification.Builder(this, CH_EVENTS)
-            .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(text))
-            .setOnlyAlertOnce(true)
-            .setContentIntent(openAppPI())
-            .addAction(Notification.Action.Builder(icon(), "Примітка", notePI).addRemoteInput(ri).build())
-            .build()
-        try { nm.notify(1000 + ev.id, n) } catch (_: Exception) {}
     }
 }

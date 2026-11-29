@@ -13,21 +13,9 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("enabled", false)
         set(v) = sp.edit().putBoolean("enabled", v).apply()
 
-    var minutesBefore: Int
-        get() = sp.getInt("before", 5)
-        set(v) = sp.edit().putInt("before", v.coerceIn(1, 30)).apply()
-
-    var minutesAfter: Int
-        get() = sp.getInt("after", 2)
-        set(v) = sp.edit().putInt("after", v.coerceIn(0, 30)).apply()
-
     var intervalMs: Int
         get() = sp.getInt("interval", 500)
         set(v) = sp.edit().putInt("interval", v.coerceIn(0, 5000)).apply()
-
-    var tripLog: Boolean
-        get() = sp.getBoolean("trip", true)
-        set(v) = sp.edit().putBoolean("trip", v).apply()
 
     var car: String
         get() = sp.getString("car", null)
@@ -44,6 +32,5 @@ object LoggerState {
     @Volatile var adapter = ""
     @Volatile var protocol = ""
     @Volatile var supported = ""
-    @Volatile var lastEventId = -1
     @Volatile var filesVersion = 0
 }
