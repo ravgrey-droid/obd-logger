@@ -125,17 +125,25 @@ class MapActivity : Activity() {
 
     /** Меню «☰». */
     private fun menu() {
-        android.app.AlertDialog.Builder(this)
-            .setItems(arrayOf(
-                "Легенда",
-                "Тест: позиція телефона без авто — " + if (TestGps.on) "вимкнути" else "увімкнути",
-            )) { _, which ->
-                when (which) {
-                    0 -> legend()
-                    1 -> toggleTestGps()
-                }
-            }
-            .show()
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(20), px(16), px(20), px(16))
+        }
+        val dlg = android.app.AlertDialog.Builder(this).setView(list).create()
+        fun item(text: String, color: Int, action: () -> Unit) {
+            list.addView(Button(this).apply {
+                this.text = text; isAllCaps = false; textSize = 16f
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                setPadding(px(18), px(10), px(18), px(10)); minHeight = px(56)
+                setTextColor(0xFFFFFFFF.toInt()); stateListAnimator = null
+                background = GradientDrawable().apply { cornerRadius = px(20).toFloat(); setColor(color) }
+                setOnClickListener { dlg.dismiss(); action() }
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8); bottomMargin = px(2) })
+        }
+        item("Легенда", 0xFF5A5A5A.toInt()) { legend() }
+        item("Тест: позиція телефона без авто — " + if (TestGps.on) "увімк." else "вимк.",
+            if (TestGps.on) 0xFF2E7D32.toInt() else 0xFF5A5A5A.toInt()) { toggleTestGps() }
+        dlg.show()
     }
 
     private fun toggleTestGps() {
