@@ -17,6 +17,11 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("interval", 500)
         set(v) = sp.edit().putInt("interval", v.coerceIn(0, 5000)).apply()
 
+    /** Експериментально: підсвітка фону повноекранної панелі за швидкістю. */
+    var speedHighlight: Boolean
+        get() = sp.getBoolean("speedHighlight", false)
+        set(v) = sp.edit().putBoolean("speedHighlight", v).apply()
+
     var car: String
         get() = sp.getString("car", null)
             ?: "Renault Sandero Stepway 2020, 0.9 TCe H4Bt, Easy-R"

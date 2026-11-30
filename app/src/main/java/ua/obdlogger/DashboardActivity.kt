@@ -21,9 +21,13 @@ import android.widget.Toast
 class DashboardActivity : Activity() {
 
     private lateinit var tiles: Tiles
+    private lateinit var root: LinearLayout
+    private lateinit var battIcon: BatteryIcon
+    private lateinit var battText: TextView
+    private lateinit var prefs: Prefs
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
-        override fun run() { tiles.update(); handler.postDelayed(this, 1000) }
+        override fun run() { refresh(); handler.postDelayed(this, 1000) }
     }
 
     private fun px(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -33,12 +37,25 @@ class DashboardActivity : Activity() {
         // Екран не гасне, поки відкрита панель.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        val root = LinearLayout(this).apply {
+        prefs = Prefs(this)
+        root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(0xFF000000.toInt())
             setPadding(px(12), px(12), px(12), px(12))
         }
+
+        // Угорі праворуч — заряд телефона: значок + відсоток.
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        }
+        battText = TextView(this).apply { textSize = 18f; setPadding(0, 0, px(8), 0) }
+        battIcon = BatteryIcon(this)
+        top.addView(battText)
+        top.addView(battIcon, LinearLayout.LayoutParams(px(36), px(18)))
+        root.addView(top, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
         tiles = Tiles(this, big = true)
         root.addView(tiles.root, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
@@ -77,6 +94,7 @@ class DashboardActivity : Activity() {
             setOnClickListener { finish() }
         }, LinearLayout.LayoutParams(px(80), px(80)))
         root.addView(row)
+        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
         setContentView(root)
         hideSystemBars()
@@ -93,6 +111,42 @@ class DashboardActivity : Activity() {
             window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN
                 or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
         }
+    }
+
+    /**
+     * Фон: чорний; експериментально (налаштування) — за швидкістю:
+     * 60–70 світло-помаранчевий, 70–90 яскраво-помаранчевий, від 90 червоний.
+     */
+    private fun refresh() {
+        var bg = 0xFF000000.toInt()
+        val v = LoggerState.values
+        if (prefs.speedHighlight && LoggerState.connected && v != null) {
+            val sp = Fuel.speed(v)
+            if (!sp.isNaN()) bg = when {
+                sp >= 90 -> 0xFFE53935.toInt()
+                sp >= 70 -> 0xFFFF9800.toInt()
+                sp >= 60 -> 0xFFFFCC80.toInt()
+                else -> bg
+            }
+        }
+        root.setBackgroundColor(bg)
+        // На помаранчевих фонах — чорний текст, на чорному і червоному — білий.
+        val fg = if (bg == 0xFFFF9800.toInt() || bg == 0xFFFFCC80.toInt()) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+        tiles.update(fg)
+
+        val bi = registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        if (bi != null) {
+            val lvl = bi.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+            val scale = bi.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100)
+            val st = bi.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1)
+            val pct = if (lvl >= 0 && scale > 0) lvl * 100 / scale else 0
+            battIcon.level = pct
+            battIcon.charging = st == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+                st == android.os.BatteryManager.BATTERY_STATUS_FULL
+            battText.text = "$pct%"
+        }
+        battIcon.color = fg
+        battText.setTextColor(fg)
     }
 
     override fun onResume() { super.onResume(); handler.post(tick) }

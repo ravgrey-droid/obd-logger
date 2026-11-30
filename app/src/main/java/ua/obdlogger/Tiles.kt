@@ -12,7 +12,7 @@ import java.util.Locale
  * «Приладова панель»: рядок 1 — швидкість, рядок 2 — оберти і витрата.
  * Колір за станом зв'язку (помаранчевий / navy). big = повноекранний режим.
  */
-class Tiles(private val ctx: Context, big: Boolean) {
+class Tiles(private val ctx: Context, private val big: Boolean) {
     private fun px(v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
 
     val root = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
@@ -22,7 +22,6 @@ class Tiles(private val ctx: Context, big: Boolean) {
     private val rpm: TextView
     private val fuel: TextView
     private val fuelLabel: TextView
-    private var shownConnected: Boolean? = null
 
     init {
         val speedSize = if (big) 110f else 44f
@@ -64,14 +63,19 @@ class Tiles(private val ctx: Context, big: Boolean) {
         return value to lbl
     }
 
-    /** Викликати раз на секунду. */
-    fun update() {
+    /**
+     * Викликати раз на секунду.
+     * Звичайний режим: помаранчевий (немає зв'язку) / navy (зв'язок).
+     * Повноекранний: без зв'язку — помаранчевий; зі зв'язком — без фону, текст fg (білий за замовчуванням).
+     */
+    fun update(fg: Int = 0xFFFFFFFF.toInt()) {
         val connected = LoggerState.connected
-        if (connected != shownConnected) {
-            shownConnected = connected
-            for (b in boxes) (b.background as GradientDrawable).setColor(StateColors.bg(connected))
-            for (t in texts) t.setTextColor(StateColors.fg(connected))
-        }
+        val bg: Int
+        val tc: Int
+        if (big && connected) { bg = 0x00000000; tc = fg }
+        else { bg = StateColors.bg(connected); tc = StateColors.fg(connected) }
+        for (b in boxes) (b.background as GradientDrawable).setColor(bg)
+        for (t in texts) t.setTextColor(tc)
         val v = LoggerState.values
         if (v == null) {
             speed.text = "—"; rpm.text = "—"; fuel.text = "—"; fuelLabel.text = "л/год"

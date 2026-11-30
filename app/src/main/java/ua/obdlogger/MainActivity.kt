@@ -289,13 +289,23 @@ class MainActivity : Activity() {
     }
 
     private fun settingsDialog() {
-        val items = arrayOf("Bluetooth (спарити адаптер)", "Дозволити роботу у фоні")
+        val items = arrayOf(
+            "Bluetooth (спарити адаптер)",
+            "Дозволити роботу у фоні",
+            "Підсвітка фону за швидкістю (експериментально): " + if (prefs.speedHighlight) "увімк." else "вимк.",
+        )
         AlertDialog.Builder(this)
             .setTitle("Налаштування")
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
                     1 -> askBattery()
+                    2 -> {
+                        prefs.speedHighlight = !prefs.speedHighlight
+                        toast(if (prefs.speedHighlight)
+                            "Підсвітка увімкнена: 60–70 світло-помаранчевий, 70–90 помаранчевий, від 90 червоний"
+                        else "Підсвітка вимкнена")
+                    }
                 }
             }
             .setNegativeButton("Закрити", null)
