@@ -26,7 +26,7 @@ class Tiles(private val ctx: Context, big: Boolean) {
 
     init {
         val speedSize = if (big) 110f else 44f
-        val otherSize = if (big) 64f else 30f
+        val otherSize = if (big) 52f else 30f
         val labelSize = if (big) 20f else 13f
         val pad = if (big) 20 else 8
 
@@ -52,6 +52,7 @@ class Tiles(private val ctx: Context, big: Boolean) {
         }
         val value = TextView(ctx).apply {
             text = "—"; textSize = valueSize; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
+            maxLines = 1   // показник завжди в одному рядку
         }
         val lbl = TextView(ctx).apply { text = label; textSize = labelSize; gravity = Gravity.CENTER }
         box.addView(value); box.addView(lbl)
