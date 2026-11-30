@@ -1,0 +1,57 @@
+name: Speed map (OSM)
+
+# Ручний запуск. Будує з OpenStreetMap компактні файли «дорога → обмеження швидкості»
+# для Дніпропетровської області і для всієї України; показує розміри в підсумку запуску.
+# APK не збирає.
+on:
+  workflow_dispatch: {}
+
+jobs:
+  speedmap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Інструменти
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q osmium-tool
+          pip install -q osmium
+
+      - name: Завантажити OSM України (Geofabrik)
+        run: |
+          curl -sSL -o ukraine.osm.pbf https://download.geofabrik.de/europe/ukraine-latest.osm.pbf
+          ls -lh ukraine.osm.pbf
+          osmium fileinfo -e ukraine.osm.pbf | grep -E "Number of (nodes|ways|relations)|Timestamp" || true
+
+      - name: Межа Дніпропетровської області
+        run: |
+          osmium tags-filter ukraine.osm.pbf r/admin_level=4 -o adm4.osm.pbf
+          python3 tools/speedmap/boundary.py adm4.osm.pbf "Дніпропетровськ,Січеслав,Dnipropetrovsk" dnp.geojson
+          osmium extract -p dnp.geojson ukraine.osm.pbf -o dnipro_oblast.osm.pbf
+          ls -lh dnipro_oblast.osm.pbf
+
+      - name: Побудувати файли
+        run: |
+          set -e
+          HW=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link,unclassified,residential,living_street
+          for R in dnipro_oblast ukraine; do
+            osmium tags-filter $R.osm.pbf w/highway=$HW -o ${R}_roads.osm.pbf
+            osmium tags-filter $R.osm.pbf place=city,town,village,hamlet -o ${R}_places.osm.pbf
+            python3 tools/speedmap/build.py ${R}_roads.osm.pbf ${R}_places.osm.pbf out $R
+          done
+          ls -lh out
+
+      - name: Підсумок
+        run: |
+          echo "## Файл «дорога → ліміт»" >> $GITHUB_STEP_SUMMARY
+          cat out/stats_dnipro_oblast.md out/stats_ukraine.md >> $GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: speedmap
+          path: |
+            out/*.zip
+            out/*.json
+            dnp.geojson
