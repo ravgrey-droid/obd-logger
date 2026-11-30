@@ -93,6 +93,16 @@ class MainActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
+    /** Заокруглена кнопка (як у повноекранній панелі): сіра, білий текст. */
+    private fun rounded(b: Button) {
+        b.setTextColor(0xFFFFFFFF.toInt())
+        b.stateListAnimator = null
+        b.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = px(32).toFloat()
+            setColor(0xFF5A5A5A.toInt())
+        }
+    }
+
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -131,13 +141,13 @@ class MainActivity : Activity() {
         actionRow.addView(button("⚠  ПРОБЛЕМА") { markProblem() }.apply {
             textSize = 22f
             setTypeface(typeface, Typeface.BOLD)
-            minHeight = px(64)
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2.2f))
+            rounded(this)
+        }, LinearLayout.LayoutParams(0, px(64), 2.2f))
         actionRow.addView(View(this), LinearLayout.LayoutParams(px(32), 1))
         actionRow.addView(button("Інфо") { sensorsDialog() }.apply {
             textSize = 18f
-            minHeight = px(64)
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            rounded(this)
+        }, LinearLayout.LayoutParams(0, px(64), 1f))
         root.addView(actionRow)
 
         // 5. Події — одна кнопка, колір: зелений / світло-червоний.
