@@ -26,6 +26,8 @@ class Prefs(ctx: Context) {
 /** Спільний стан сервісу для UI (читається раз на секунду). */
 object LoggerState {
     @Volatile var running = false
+    /** Зв'язок з ЕБУ встановлено і йде обмін. */
+    @Volatile var connected = false
     @Volatile var status = "Зупинено"
     @Volatile var live = ""
     /** Останні значення всіх колонок (для плиток на екрані). */
@@ -40,4 +42,12 @@ object LoggerState {
     /** Поточний відкритий шматок логу (для копії в архів перед відправкою). */
     @Volatile var chunkUri: android.net.Uri? = null
     @Volatile var chunkName: String? = null
+}
+
+/** Кольори стану: немає зв'язку — помаранчевий/чорний текст, зв'язок є — navy/білий текст. */
+object StateColors {
+    const val ORANGE = 0xFFFF8C00.toInt()
+    const val NAVY = 0xFF0B1F4B.toInt()
+    fun bg(connected: Boolean) = if (connected) NAVY else ORANGE
+    fun fg(connected: Boolean) = if (connected) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
 }

@@ -38,6 +38,11 @@ class MainActivity : Activity() {
     private lateinit var fuelTile: TextView
     private lateinit var fuelLabel: TextView
     private lateinit var liveView: TextView
+    private lateinit var eventsBox: LinearLayout
+    private var shownEventsVersion = -1
+    private val tileBoxes = ArrayList<LinearLayout>()
+    private val tileTexts = ArrayList<TextView>()
+    private var shownConnected: Boolean? = null
     private lateinit var toggleBtn: Button
     private lateinit var spinner: Spinner
     private var addresses: List<String> = emptyList()
@@ -94,6 +99,21 @@ class MainActivity : Activity() {
         tile(tiles, "л/год").also { fuelTile = it.first; fuelLabel = it.second }
         root.addView(tiles, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
+        // Кнопка «Проблема»: фіксує момент, описати можна нижче.
+        root.addView(button("⚠  ПРОБЛЕМА") { markProblem() }.apply {
+            textSize = 22f
+            setTypeface(typeface, Typeface.BOLD)
+            minHeight = px(64)
+        })
+        root.addView(TextView(this).apply {
+            text = "Події (натисніть, щоб описати)"
+            textSize = 15f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, px(8), 0, px(4))
+        })
+        eventsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(eventsBox)
+
         spinner = Spinner(this)
         spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
@@ -145,6 +165,7 @@ class MainActivity : Activity() {
         }
         val lbl = TextView(this).apply { text = label; textSize = 13f; gravity = android.view.Gravity.CENTER }
         box.addView(value); box.addView(lbl)
+        tileBoxes.add(box); tileTexts.add(value); tileTexts.add(lbl)
         val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
             setMargins(px(4), 0, px(4), px(12))
         }
@@ -167,6 +188,18 @@ class MainActivity : Activity() {
             LoggerState.chunkName?.let { append("\nПоточний файл: ").append(it) }
         }
         liveView.text = LoggerState.live
+
+        // Колір плиток: немає зв'язку — помаранчевий/чорний, зв'язок — navy/білий.
+        val connected = LoggerState.connected
+        if (connected != shownConnected) {
+            shownConnected = connected
+            for (b in tileBoxes) (b.background as android.graphics.drawable.GradientDrawable).setColor(StateColors.bg(connected))
+            for (t in tileTexts) t.setTextColor(StateColors.fg(connected))
+        }
+        if (shownEventsVersion != LoggerState.filesVersion) {
+            shownEventsVersion = LoggerState.filesVersion
+            refreshEvents()
+        }
 
         val v = LoggerState.values
         if (v == null) {
@@ -240,6 +273,84 @@ class MainActivity : Activity() {
         if (prefs.deviceAddress == null) { toast("Спершу спарте адаптер"); return }
         prefs.enabled = true
         LoggerService.start(this)
+    }
+
+    private fun markProblem() {
+        Events.mark(this)
+        toast("⚠ Подію зафіксовано — опишіть її, коли буде зручно")
+    }
+
+    /** Останні 15 подій, найновіші зверху. */
+    private fun refreshEvents() {
+        eventsBox.removeAllViews()
+        val list = Events.load(this).sortedByDescending { it.t }.take(15)
+        if (list.isEmpty()) {
+            eventsBox.addView(TextView(this).apply { text = "Поки що немає"; textSize = 14f })
+            return
+        }
+        val tf = java.text.SimpleDateFormat("dd.MM HH:mm:ss", Locale.US)
+        for (e in list) {
+            val desc = if (!e.described) "❗ не описано" else buildString {
+                append(e.problem.ifEmpty { Events.OTHER })
+                if (e.timing.isNotEmpty()) append(" · ").append(e.timing.lowercase())
+                if (e.note.isNotEmpty()) append(" · ").append(e.note)
+            }
+            eventsBox.addView(button("${tf.format(java.util.Date(e.t))} — $desc") { describeDialog(e) }.apply {
+                gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+                textSize = 14f
+            })
+        }
+    }
+
+    /** Опис події: 3 стандартні проблеми + «Інше», коли натиснули (під час / після), коментар. */
+    private fun describeDialog(e: ProblemEvent) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(20), px(8), px(20), px(8))
+        }
+        box.addView(TextView(this).apply { text = "Що сталося?"; setTypeface(typeface, Typeface.BOLD) })
+        val rgP = android.widget.RadioGroup(this)
+        val options = Events.PROBLEMS + Events.OTHER
+        options.forEachIndexed { i, p ->
+            rgP.addView(android.widget.RadioButton(this).apply { id = 100 + i; text = p })
+        }
+        val pi = options.indexOf(e.problem)
+        if (pi >= 0) rgP.check(100 + pi)
+        box.addView(rgP)
+
+        box.addView(TextView(this).apply {
+            text = "Коли натиснули кнопку?"; setTypeface(typeface, Typeface.BOLD); setPadding(0, px(8), 0, 0)
+        })
+        val rgT = android.widget.RadioGroup(this)
+        Events.TIMINGS.forEachIndexed { i, t ->
+            rgT.addView(android.widget.RadioButton(this).apply { id = 200 + i; text = t })
+        }
+        rgT.check(200 + Events.TIMINGS.indexOf(e.timing).coerceAtLeast(0))
+        box.addView(rgT)
+
+        val note = android.widget.EditText(this).apply {
+            hint = "Коментар (необов'язково)"
+            setText(e.note)
+        }
+        box.addView(note)
+
+        val tf = java.text.SimpleDateFormat("dd.MM HH:mm:ss", Locale.US)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Подія ${tf.format(java.util.Date(e.t))}")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Зберегти") { _, _ ->
+                val p = rgP.checkedRadioButtonId - 100
+                val t = rgT.checkedRadioButtonId - 200
+                e.problem = options.getOrNull(p) ?: ""
+                e.timing = Events.TIMINGS.getOrNull(t) ?: ""
+                e.note = note.text.toString().trim()
+                if (!e.described) { toast("Виберіть проблему або напишіть коментар"); return@setPositiveButton }
+                e.describedAt = System.currentTimeMillis()
+                Events.update(this, e)
+                toast("Збережено")
+            }
+            .setNegativeButton("Скасувати", null)
+            .show()
     }
 
     /** Спершу кладе поточний шматок у архів, потім ділиться найсвіжішим архівом дня. */

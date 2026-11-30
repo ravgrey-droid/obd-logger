@@ -106,7 +106,7 @@ class LogStore(private val ctx: Context) {
     }
 
     /** Додає (або замінює) файл у архіві дня. */
-    private fun addToArchive(zipName: String, entryName: String, data: ByteArray): Uri? = synchronized(lock) {
+    fun putInArchive(zipName: String, entryName: String, data: ByteArray): Uri? = synchronized(lock) {
         val existing = findByName(zipName)
         val tmp = File(ctx.cacheDir, "archive.tmp")
         ZipOutputStream(FileOutputStream(tmp)).use { zos ->
@@ -140,7 +140,7 @@ class LogStore(private val ctx: Context) {
     fun archiveChunk(uri: Uri, name: String) {
         try {
             val data = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return
-            if (addToArchive(archiveNameFor(name), name, data) != null) delete(uri)
+            if (putInArchive(archiveNameFor(name), name, data) != null) delete(uri)
         } catch (_: Exception) {}
     }
 
@@ -150,7 +150,7 @@ class LogStore(private val ctx: Context) {
         val name = LoggerState.chunkName ?: return
         try {
             val data = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return
-            addToArchive(archiveNameFor(name), name, data)
+            putInArchive(archiveNameFor(name), name, data)
         } catch (_: Exception) {}
     }
 

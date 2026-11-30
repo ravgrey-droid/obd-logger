@@ -28,6 +28,7 @@ class LoggerService : Service() {
     companion object {
         const val ACTION_START = "ua.obdlogger.START"
         const val ACTION_STOP = "ua.obdlogger.STOP"
+        const val ACTION_MARK = "ua.obdlogger.MARK"
 
         private const val CH_STATUS = "status"
         private const val NOTIF_ID = 1
@@ -49,7 +50,6 @@ class LoggerService : Service() {
     @Volatile private var running = false
     @Volatile private var socket: BluetoothSocket? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private var lastNotif = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -78,6 +78,7 @@ class LoggerService : Service() {
             return START_NOT_STICKY
         }
         if (!goForeground()) return START_NOT_STICKY
+        if (action == ACTION_MARK) Events.mark(this)
         if (worker == null) {
             running = true
             LoggerState.running = true
@@ -101,6 +102,7 @@ class LoggerService : Service() {
         closeSocket()
         worker = null
         LoggerState.running = false
+        LoggerState.connected = false
         LoggerState.status = "Зупинено"
         LoggerState.live = ""
         LoggerState.hz = 0.0
@@ -221,6 +223,8 @@ class LoggerService : Service() {
         LoggerState.supportedHex = elm.supported.sorted().joinToString(" ") { "%02X".format(it) } +
             String.format(java.util.Locale.US, " · масштаб MAP %.2f, λ %.0f", Pids.mapScale, Pids.lambdaScale)
         acquireWake()
+        LoggerState.connected = true
+        updateNotification(force = true)
         val cols = active + Pids.VOLT
         try { store.archiveOrphans() } catch (_: Exception) {}
         val sessionStart = System.currentTimeMillis()
@@ -290,6 +294,8 @@ class LoggerService : Service() {
             LoggerState.live = ""
             LoggerState.values = null
             LoggerState.hz = 0.0
+            LoggerState.connected = false
+            updateNotification(force = true)
         }
     }
 
@@ -303,12 +309,11 @@ class LoggerService : Service() {
 
     // ---------------- Сповіщення ----------------
 
+    private var lastNotifState: Boolean? = null
+
+    /** У шторці — лише стан зв'язку, кнопки «Проблема» і «Стоп». Колір: navy / помаранчевий. */
     private fun statusNotification(): Notification {
-        val text = buildString {
-            append(LoggerState.status)
-            if (LoggerState.hz > 0) append(String.format(Locale.US, " · %.1f Гц", LoggerState.hz))
-        }
-        val big = if (LoggerState.live.isNotEmpty()) text + "\n" + LoggerState.live.lines().take(6).joinToString(" · ") else text
+        val connected = LoggerState.connected
         val openApp = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
@@ -316,15 +321,22 @@ class LoggerService : Service() {
             this, 2, Intent(this, LoggerService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val markPI = PendingIntent.getService(
+            this, 3, Intent(this, LoggerService::class.java).setAction(ACTION_MARK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val icon = Icon.createWithResource(this, R.drawable.ic_stat)
         return Notification.Builder(this, CH_STATUS)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("OBD Логер")
-            .setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(big))
+            .setContentTitle(if (connected) "Зв'язок з OBD встановлено" else "Немає зв'язку з OBD")
+            .setContentText(if (connected) "Обмін даними йде" else "Очікую адаптер і запалювання")
+            .setColor(StateColors.bg(connected))
+            .setColorized(true)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openApp)
-            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat), "Стоп", stopPI).build())
+            .addAction(Notification.Action.Builder(icon, "⚠ Проблема", markPI).build())
+            .addAction(Notification.Action.Builder(icon, "Стоп", stopPI).build())
             .apply {
                 if (android.os.Build.VERSION.SDK_INT >= 31)
                     setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
@@ -332,11 +344,12 @@ class LoggerService : Service() {
             .build()
     }
 
+    /** Оновлює шторку лише коли змінився стан зв'язку. */
     private fun updateNotification(force: Boolean) {
         if (!running) return
-        val now = SystemClock.elapsedRealtime()
-        if (!force && now - lastNotif < 5000) return
-        lastNotif = now
+        val state = LoggerState.connected
+        if (state == lastNotifState) return
+        lastNotifState = state
         try { nm.notify(NOTIF_ID, statusNotification()) } catch (_: Exception) {}
     }
 }
