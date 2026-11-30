@@ -308,35 +308,60 @@ class MainActivity : Activity() {
 
     private fun settingsDialog() {
         val map = prefs.mapRegion
-        val items = arrayOf(
-            "Bluetooth (спарити адаптер)",
-            "Дозволити роботу у фоні",
-            "GPS: запис координат і ліміти (експериментально): " + if (prefs.gpsEnabled) "увімк." else "вимк.",
-            "Карта лімітів — Дніпропетровська обл. (~1 МБ): " + if (map == REGION_DNIPRO) "оновити" else "завантажити",
-            "Карта лімітів — Україна (~19 МБ): " + if (map == REGION_UA) "оновити" else "завантажити",
-            "Видалити карту лімітів" + if (map != null) " ($map)" else " (не завантажена)",
-            "Підсвітка фону відносно ліміту (експериментально): " + if (prefs.speedHighlight) "увімк." else "вимк.",
+        val GREY = 0xFF5A5A5A.toInt()
+        val GREEN = 0xFF2E7D32.toInt()
+        val RED = 0xFFC62828.toInt()
+        // (текст, колір, дія); увімкнені перемикачі — зелені.
+        val items = listOf<Triple<String, Int, () -> Unit>>(
+            Triple("Bluetooth (спарити адаптер)", GREY) { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
+            Triple("Дозволити роботу у фоні", GREY) { askBattery() },
+            Triple("GPS: запис координат і ліміти\n(експериментально): " + if (prefs.gpsEnabled) "увімк." else "вимк.",
+                if (prefs.gpsEnabled) GREEN else GREY) { toggleGps() },
+            Triple("Карта лімітів — Дніпропетровська обл. (~1 МБ):\n" + if (map == REGION_DNIPRO) "завантажена · оновити" else "завантажити",
+                if (map == REGION_DNIPRO) GREEN else GREY) { downloadMap("dnipro_oblast", REGION_DNIPRO) },
+            Triple("Карта лімітів — Україна (~19 МБ):\n" + if (map == REGION_UA) "завантажена · оновити" else "завантажити",
+                if (map == REGION_UA) GREEN else GREY) { downloadMap("ukraine", REGION_UA) },
+            Triple("Видалити карту лімітів" + if (map != null) "\n($map)" else "\n(не завантажена)",
+                if (map != null) RED else GREY) { deleteMap() },
+            Triple("Підсвітка фону відносно ліміту\n(експериментально): " + if (prefs.speedHighlight) "увімк." else "вимк.",
+                if (prefs.speedHighlight) GREEN else GREY) {
+                prefs.speedHighlight = !prefs.speedHighlight
+                toast(if (prefs.speedHighlight)
+                    "Підсвітка увімкнена (повноекранна панель): до +10 світло-помаранчевий, +10…+20 помаранчевий, більш як +20 червоний"
+                else "Підсвітка вимкнена")
+            },
         )
-        AlertDialog.Builder(this)
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(20), px(8), px(20), px(4))
+        }
+        val scroll = android.widget.ScrollView(this).apply { addView(list) }
+        val dlg = AlertDialog.Builder(this)
             .setTitle("Налаштування")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-                    1 -> askBattery()
-                    2 -> toggleGps()
-                    3 -> downloadMap("dnipro_oblast", REGION_DNIPRO)
-                    4 -> downloadMap("ukraine", REGION_UA)
-                    5 -> deleteMap()
-                    6 -> {
-                        prefs.speedHighlight = !prefs.speedHighlight
-                        toast(if (prefs.speedHighlight)
-                            "Підсвітка увімкнена (повноекранна панель): до +10 світло-помаранчевий, +10…+20 помаранчевий, більш як +20 червоний"
-                        else "Підсвітка вимкнена")
-                    }
-                }
-            }
+            .setView(scroll)
             .setNegativeButton("Закрити", null)
-            .show()
+            .create()
+        for ((text, color, action) in items) {
+            val b = Button(this).apply {
+                this.text = text
+                isAllCaps = false
+                textSize = 15f
+                gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
+                setPadding(px(18), px(10), px(18), px(10))
+                minHeight = px(52)
+                setTextColor(0xFFFFFFFF.toInt())
+                stateListAnimator = null
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = px(20).toFloat()
+                    setColor(color)
+                }
+                setOnClickListener { dlg.dismiss(); action() }
+            }
+            list.addView(b, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = px(10) })
+        }
+        dlg.show()
     }
 
     // ---------------- GPS ----------------
