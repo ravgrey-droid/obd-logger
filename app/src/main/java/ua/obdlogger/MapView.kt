@@ -43,6 +43,31 @@ class MapView(ctx: Context) : View(ctx) {
     var follow = true
         set(v) { field = v; onFollowChanged?.invoke(v); invalidate() }
     var onFollowChanged: ((Boolean) -> Unit)? = null
+
+    /** Орієнтація: за курсом (як у навігаторі), північ угорі, вільна (повернута двома пальцями). */
+    enum class Rot { HEADING, NORTH, FREE }
+    var rotMode = Rot.HEADING
+        set(v) { field = v; if (v == Rot.NORTH) bearing = 0.0; invalidate() }
+    /** Куди дивиться верх мапи, градуси (0 — північ). */
+    var bearing = 0.0
+        private set
+    private var prePanMode: Rot? = null
+
+    /** «◎»: знову стежити за позицією; орієнтація — як була до перетягування. */
+    fun recenter() {
+        prePanMode?.let { rotMode = it }; prePanMode = null
+        follow = true
+    }
+
+    /** Кнопка компаса: за курсом → північ угорі → за курсом; з вільної — північ. */
+    fun cycleRotation(): Rot {
+        prePanMode = null
+        rotMode = if (rotMode == Rot.NORTH) Rot.HEADING else Rot.NORTH
+        return rotMode
+    }
+
+    /** Викликається на кожному кадрі (для компаса). */
+    var onFrame: (() -> Unit)? = null
     private var cLat = Double.NaN; private var cLon = Double.NaN
 
     // Плавний рух: між оновленнями (раз на секунду) позиція прогнозується за швидкістю і курсом,
@@ -126,23 +151,45 @@ class MapView(ctx: Context) : View(ctx) {
         }
     })
     private var lastX = 0f; private var lastY = 0f; private var dragging = false
+    private var lastAng = Double.NaN; private var rotAcc = 0.0; private var rotating = false
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         scaleDet.onTouchEvent(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { lastX = e.x; lastY = e.y; dragging = false }
-            MotionEvent.ACTION_MOVE -> if (!scaleDet.isInProgress && e.pointerCount == 1) {
+            MotionEvent.ACTION_POINTER_DOWN -> { lastAng = Double.NaN; rotAcc = 0.0; rotating = false }
+            MotionEvent.ACTION_POINTER_UP -> {
+                lastAng = Double.NaN
+                // Після двох пальців — продовжити перетягування від пальця, що лишився.
+                val i = if (e.actionIndex == 0) 1 else 0
+                if (i < e.pointerCount) { lastX = e.getX(i); lastY = e.getY(i) }
+            }
+            MotionEvent.ACTION_MOVE -> if (e.pointerCount >= 2) {
+                // Поворот двома пальцями.
+                val a = Math.toDegrees(kotlin.math.atan2((e.getY(1) - e.getY(0)).toDouble(), (e.getX(1) - e.getX(0)).toDouble()))
+                if (!lastAng.isNaN()) {
+                    val da = Nav.signedDiff(lastAng, a)
+                    if (!rotating) { rotAcc += da; if (abs(rotAcc) > 12) { rotating = true; rotMode = Rot.FREE } }
+                    else { bearing = (bearing - da + 360) % 360; invalidate() }
+                }
+                lastAng = a
+            } else if (!scaleDet.isInProgress && e.pointerCount == 1) {
                 val dx = e.x - lastX; val dy = e.y - lastY
                 if (!dragging && hypot(dx, dy) > 12 * dens) dragging = true
                 if (dragging) {
                     if (follow) {
-                        // Перехід у вільний огляд: північ угорі, центр там, де була позиція.
+                        // Перехід у вільний огляд: центр там, де була позиція.
                         cLat = sLat; cLon = sLon
                         if (cLat.isNaN()) return true
                         follow = false
                     }
-                    cLat += dy * mpp / 110540.0
-                    cLon -= dx * mpp / (111320.0 * cos(Math.toRadians(cLat)))
+                    // Зсув екрана → зсув на мапі з урахуванням повороту.
+                    if (rotMode == Rot.HEADING) { prePanMode = Rot.HEADING; rotMode = Rot.FREE }
+                    val b = Math.toRadians(bearing)
+                    val mx = dx * cos(b) - dy * kotlin.math.sin(b)
+                    val my = dx * kotlin.math.sin(b) + dy * cos(b)
+                    cLat += my * mpp / 110540.0
+                    cLon -= mx * mpp / (111320.0 * cos(Math.toRadians(cLat)))
                     lastX = e.x; lastY = e.y
                     invalidate()
                 }
@@ -163,12 +210,14 @@ class MapView(ctx: Context) : View(ctx) {
             if (pLat.isNaN()) {
                 if (cLat.isNaN()) { msg(c, "Позиція невідома — чекаю GPS"); return }
             } else { cLat = pLat; cLon = pLon }
-            cx = w / 2; cy = h * 0.62f
-            rot = if (!pHead.isNaN()) -pHead.toFloat() else 0f
         } else {
             if (cLat.isNaN()) { msg(c, "Позиція невідома"); return }
-            cx = w / 2; cy = h / 2; rot = 0f
         }
+        cx = w / 2; cy = h * 0.62f
+        if (rotMode == Rot.HEADING && !pHead.isNaN()) bearing = pHead
+        if (rotMode == Rot.NORTH) bearing = 0.0
+        rot = -bearing.toFloat()
+        onFrame?.invoke()
         val d = SpeedMap.data
         val kx = 111320.0 * cos(Math.toRadians(cLat))
         val ky = 110540.0
@@ -277,12 +326,10 @@ class MapView(ctx: Context) : View(ctx) {
         // Стрілка — у координатах екрана (після повороту мапи).
         val ang = if (pHead.isNaN()) Float.NaN else (pHead.toFloat() + rot)
         val ex: Float; val ey: Float
-        if (follow) { ex = cx; ey = cy } else {
-            val dx = x - cx; val dy = y - cy
-            val rr = Math.toRadians(rot.toDouble())
-            ex = (cx + dx * cos(rr) - dy * kotlin.math.sin(rr)).toFloat()
-            ey = (cy + dx * kotlin.math.sin(rr) + dy * cos(rr)).toFloat()
-        }
+        val ddx = x - cx; val ddy = y - cy
+        val rr = Math.toRadians(rot.toDouble())
+        ex = (cx + ddx * cos(rr) - ddy * kotlin.math.sin(rr)).toFloat()
+        ey = (cy + ddx * kotlin.math.sin(rr) + ddy * cos(rr)).toFloat()
         fill.color = if (approx) 0xFFBDBDBD.toInt() else 0xFFFFFFFF.toInt()
         stroke.color = 0xFF000000.toInt(); stroke.strokeWidth = 2 * dens
         if (ang.isNaN()) {

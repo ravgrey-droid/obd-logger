@@ -112,12 +112,24 @@ class MapActivity : Activity() {
         }, FrameLayout.LayoutParams(px(88), px(88), Gravity.BOTTOM or Gravity.END).apply {
             setMargins(0, 0, px(14), px(30))
         })
-        recenter = circle("◎", 30f) { map.follow = true }
+        recenter = circle("◎", 30f) { map.recenter() }
         recenter.visibility = View.GONE
         root.addView(recenter, FrameLayout.LayoutParams(px(64), px(64), Gravity.BOTTOM or Gravity.END).apply {
             setMargins(0, 0, px(26), px(134))
         })
         map.onFollowChanged = { f -> recenter.visibility = if (f) View.GONE else View.VISIBLE }
+
+        // Компас під верхньою смугою праворуч: стрілка показує північ;
+        // натискання — «північ угорі» ↔ «за курсом» (поворот двома пальцями — вільно).
+        val compass = Compass(this)
+        compass.setOnClickListener {
+            val m = map.cycleRotation()
+            Toast.makeText(this, if (m == MapView.Rot.NORTH) "Північ угорі" else "Мапа повертається за курсом", Toast.LENGTH_SHORT).show()
+        }
+        root.addView(compass, FrameLayout.LayoutParams(px(56), px(56), Gravity.TOP or Gravity.END).apply {
+            setMargins(0, px(110), px(22), 0)
+        })
+        map.onFrame = { compass.bearing = map.bearing; compass.mode = map.rotMode }
 
         setContentView(root)
         hideSystemBars()
@@ -249,4 +261,38 @@ class MapActivity : Activity() {
 
     override fun onResume() { super.onResume(); handler.post(tick) }
     override fun onPause() { super.onPause(); handler.removeCallbacks(tick) }
+}
+
+/** Компас: кружечок зі стрілкою (червоний кінець — північ); підпис режиму. */
+class Compass(ctx: android.content.Context) : View(ctx) {
+    var bearing = 0.0
+        set(v) { if (field != v) { field = v; invalidate() } }
+    var mode = MapView.Rot.HEADING
+        set(v) { if (field != v) { field = v; invalidate() } }
+    private val d = resources.displayMetrics.density
+    private val bg = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xE0303030.toInt() }
+    private val ring = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE; color = 0xFFBBBBBB.toInt()
+    }
+    private val red = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE53935.toInt() }
+    private val white = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFEEEEEE.toInt() }
+    private val txt = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFFFFF.toInt(); textAlign = android.graphics.Paint.Align.CENTER; isFakeBoldText = true
+    }
+    private val p = android.graphics.Path()
+    init { isClickable = true; contentDescription = "Компас" }
+
+    override fun onDraw(c: android.graphics.Canvas) {
+        val cx = width / 2f; val cy = height / 2f; val r = minOf(cx, cy)
+        ring.strokeWidth = 2 * d
+        ring.color = if (mode == MapView.Rot.HEADING) 0xFF29B6F6.toInt() else 0xFFBBBBBB.toInt()
+        c.drawCircle(cx, cy, r - d, bg); c.drawCircle(cx, cy, r - 2 * d, ring)
+        c.save(); c.rotate(-bearing.toFloat(), cx, cy)
+        val L = r * 0.62f; val W = r * 0.22f
+        p.reset(); p.moveTo(cx, cy - L); p.lineTo(cx + W, cy); p.lineTo(cx - W, cy); p.close(); c.drawPath(p, red)
+        p.reset(); p.moveTo(cx, cy + L); p.lineTo(cx + W, cy); p.lineTo(cx - W, cy); p.close(); c.drawPath(p, white)
+        txt.textSize = r * 0.38f
+        c.drawText("N", cx, cy - L - r * 0.02f + txt.textSize * 0.1f - r * 0.08f, txt)
+        c.restore()
+    }
 }
