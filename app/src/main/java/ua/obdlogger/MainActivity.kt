@@ -157,6 +157,9 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun longHint(v: View, title: String, text: String) =
+        v.setOnLongClickListener { Hints.one(this, title, text); true }
+
     /** Рядок: кнопка на всю ширину + кружечок «ⓘ» з поясненнями. */
     private fun withHint(b: View, onHint: () -> Unit): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -218,8 +221,10 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         toggleBtn = button("Старт") { toggle() }
+        longHint(toggleBtn, "Старт / Стоп", Hints.H_START)
         topRow.addView(toggleBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         spinner = Spinner(this)
+        longHint(spinner, "Адаптер", Hints.H_ADAPTER)
         spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
                 if (pos < addresses.size) prefs.deviceAddress = addresses[pos]
@@ -234,16 +239,25 @@ class MainActivity : Activity() {
         tiles.root.setPadding(0, px(8), 0, px(8))
         tiles.root.setOnClickListener { startActivity(Intent(this, DashboardActivity::class.java)) }
         root.addView(tiles.root)
+        tiles.hints(this)
+        root.addView(TextView(this).apply {
+            text = "Довге натискання на показник чи кнопку — пояснення"
+            textSize = 12f; setTextColor(0xFF888888.toInt())
+            gravity = Gravity.CENTER
+            setPadding(0, px(2), 0, px(4))
+        })
 
         // 4. «ПРОБЛЕМА» і «Інфо» одним рядком з проміжком.
         val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actionRow.addView(button("⚠  ПРОБЛЕМА") { markProblem() }.apply {
+            longHint(this, "⚠ Проблема", Hints.H_PROBLEM)
             textSize = 22f
             setTypeface(typeface, Typeface.BOLD)
             rounded(this)
         }, LinearLayout.LayoutParams(0, px(64), 2.2f))
         actionRow.addView(View(this), LinearLayout.LayoutParams(px(32), 1))
         actionRow.addView(button("Інфо") { sensorsDialog() }.apply {
+            longHint(this, "Інфо (датчики)", Hints.H_SENSORS)
             textSize = 18f
             rounded(this)
         }, LinearLayout.LayoutParams(0, px(64), 1f))
@@ -251,6 +265,7 @@ class MainActivity : Activity() {
 
         // 5. Події — одна кнопка, колір: зелений / світло-червоний.
         eventsBtn = button("Події") { eventsDialog(onlyUndescribed = false, onDone = null) }.apply {
+            longHint(this, "Події", Hints.H_EVENTS)
             textSize = 16f
             setTextColor(0xFF000000.toInt())
         }
@@ -277,14 +292,15 @@ class MainActivity : Activity() {
         root.addView(resView)
 
         // 7. Експорт.
-        root.addView(button("Надіслати архів логів") { shareArchive() })
+        root.addView(button("Надіслати архів логів") { shareArchive() }.apply { longHint(this, "Надіслати архів логів", Hints.H_SHARE) })
 
         setContentView(vScroll(root))
     }
 
     private fun refresh() {
         toggleBtn.text = if (LoggerState.running) "Стоп" else "Старт"
-        statusView.text = (if (LoggerState.running) "● " else "○ ") + LoggerState.status
+        statusView.text = if (Sim.on) "🧪 ТЕСТОВИЙ РЕЖИМ — ${Sim.phaseName}"
+            else (if (LoggerState.running) "● " else "○ ") + LoggerState.status
         resView.text = ResMon.text
         infoView.text = buildString {
             append("Версія: ").append(AppInfo.version(this@MainActivity)).append("\n")
@@ -370,6 +386,7 @@ class MainActivity : Activity() {
     }
 
     private fun toggle() {
+        if (Sim.on) { Sim.stop(); toast("Тестовий режим вимкнено") }
         if (LoggerState.running) {
             prefs.enabled = false
             LoggerService.stop(this)
@@ -443,6 +460,14 @@ class MainActivity : Activity() {
                 if (map == REGION_UA) GREEN else GREY) { downloadMap("ukraine", REGION_UA) },
             Triple("Видалити карту лімітів" + if (map != null) "\n($map)" else "\n(не завантажена)",
                 if (map != null) RED else GREY) { deleteMap() },
+            Triple("Тестовий режим — імітація поїздки\n(без авто, логи не пишуться): " + if (Sim.on) "увімк." else "вимк.",
+                if (Sim.on) 0xFFEF6C00.toInt() else GREY) {
+                when {
+                    Sim.on -> { Sim.stop(); toast("Тестовий режим вимкнено") }
+                    LoggerState.running -> toast("Спершу зупиніть логер (Стоп)")
+                    else -> { Sim.start(); toast("Тестовий режим: авто «їде» дорогами з карти, фази по черзі — холостий, рух, перевищення, глушіння і підміна GPS") }
+                }
+            },
             Triple("Захист від глушіння/підміни GPS\n(експериментально): " + if (prefs.drEnabled) "увімк." else "вимк.",
                 if (prefs.drEnabled) GREEN else GREY) {
                 prefs.drEnabled = !prefs.drEnabled

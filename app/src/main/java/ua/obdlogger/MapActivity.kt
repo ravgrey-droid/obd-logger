@@ -256,6 +256,9 @@ class MapActivity : Activity() {
         root.setBackgroundColor(bg)
 
         info.text = when {
+            Sim.on -> LoggerState.gpsStatus +
+                (if (LoggerState.posSrc == "dr") String.format(Locale.US, " · розрахунок ±%.0f м", LoggerState.posErr) else "") +
+                (if (LoggerState.gpsSpoof) " · ⚠ схоже на підміну GPS (✕ червоний)" else "")
             TestGps.on -> "Тест (без авто): " + LoggerState.gpsStatus +
                 (if (LoggerState.posSrc == "net") String.format(Locale.US, " · позиція з мережі ±%.0f м", LoggerState.posErr) else "")
             !prefs.gpsEnabled -> "GPS вимкнено (коліщатко → GPS; або ☰ → Тест)"
@@ -270,6 +273,7 @@ class MapActivity : Activity() {
                 if (LoggerState.gpsSpoof) append(" · ⚠ схоже на підміну GPS (✕ червоний)")
             }
         }
+        if (Sim.on) info.text = "🧪 ${Sim.phaseName}\n" + info.text
         info.append("   ⓘ")
         map.invalidate()
     }

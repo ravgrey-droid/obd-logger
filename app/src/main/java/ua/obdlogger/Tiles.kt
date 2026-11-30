@@ -90,6 +90,19 @@ class Tiles(private val ctx: Context, private val big: Boolean) {
      * Звичайний режим: помаранчевий (немає зв'язку) / navy (зв'язок).
      * Повноекранний: без зв'язку — помаранчевий; зі зв'язком — без фону, текст fg (білий за замовчуванням).
      */
+    /** Довге натискання на показник — його пояснення. */
+    fun hints(a: android.app.Activity) {
+        fun on(v: android.view.View, title: String, text: String) =
+            v.setOnLongClickListener { Hints.one(a, title, text); true }
+        if (boxes.size >= 3) {
+            on(boxes[0], "Швидкість, км/год", Hints.H_SPEED)
+            on(boxes[1], "Оберти, об/хв", Hints.H_RPM)
+            on(boxes[2], "Витрата ≈", Hints.H_FUEL)
+        }
+        on(sign, "Знак ліміту", Hints.H_LIMIT)
+        on(cam, "Камера 📷", Hints.H_CAM)
+    }
+
     fun update(fg: Int = 0xFFFFFFFF.toInt()) {
         val connected = LoggerState.connected
         val bg: Int
