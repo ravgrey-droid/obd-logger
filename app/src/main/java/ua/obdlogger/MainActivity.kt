@@ -222,6 +222,7 @@ class MainActivity : Activity() {
         statusView.text = (if (LoggerState.running) "● " else "○ ") + LoggerState.status
         resView.text = ResMon.text
         infoView.text = buildString {
+            append("Версія: ").append(AppInfo.version(this@MainActivity)).append("\n")
             append("Частота опитування: ")
             append(if (LoggerState.hz > 0) String.format(Locale.US, "%.1f Гц", LoggerState.hz) else "—")
             append("\nАдаптер: ").append(LoggerState.adapter.ifEmpty { "—" })
@@ -422,6 +423,12 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = px(10) })
         }
+        list.addView(TextView(this).apply {
+            text = "Sandero Logbook " + AppInfo.version(this@MainActivity)
+            textSize = 13f; setTextColor(0xFF888888.toInt())
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, px(14), 0, px(2))
+        })
         dlg.show()
     }
 

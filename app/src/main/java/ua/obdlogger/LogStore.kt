@@ -60,7 +60,7 @@ class LogStore(private val ctx: Context) {
         val uri = create(name, "text/csv") ?: return null
         val os = resolver.openOutputStream(uri, "w") ?: return null
         val w = BufferedWriter(OutputStreamWriter(os, Charsets.UTF_8))
-        val sb = StringBuilder("# Sandero Logbook — поїздка\n")
+        val sb = StringBuilder("# Sandero Logbook — поїздка\n# застосунок: ${AppInfo.header(ctx)}\n")
         legend(sb, car)
         sb.append("# протокол: ").append(LoggerState.protocol).append(", адаптер: ").append(LoggerState.adapter).append('\n')
         sb.append("# PID від ЕБУ: ").append(LoggerState.supportedHex).append('\n')
@@ -165,7 +165,7 @@ class LogStore(private val ctx: Context) {
         val uri = create(name, "text/csv") ?: return null
         val os = resolver.openOutputStream(uri, "w") ?: return null
         val w = BufferedWriter(OutputStreamWriter(os, Charsets.UTF_8))
-        w.write("# Sandero Logbook — GPS\n")
+        w.write("# Sandero Logbook — GPS\n# застосунок: ${AppInfo.header(ctx)}\n")
         w.write("# limit_src: 1=тег maxspeed з карти, 2=зона з карти, 3=правило ПДР (населений пункт 50 / поза 90 / автомагістраль 130 / житлова 20), 0=немає\n")
         w.write("# карта: " + (LoggerState.mapInfo.ifEmpty { "не завантажена" }) + "\n")
         w.write("# limit_src 4 = приблизно за позицією з мережі (населений пункт 50 / поза 90)\n")
