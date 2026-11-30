@@ -157,6 +157,26 @@ class MainActivity : Activity() {
             .show()
     }
 
+    /** Рядок: кнопка на всю ширину + кружечок «ⓘ» з поясненнями. */
+    private fun withHint(b: View, onHint: () -> Unit): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        (b.parent as? android.view.ViewGroup)?.removeView(b)
+        addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        addView(TextView(this@MainActivity).apply {
+            text = "i"; textSize = 20f; gravity = android.view.Gravity.CENTER
+            setTypeface(typeface, android.graphics.Typeface.BOLD_ITALIC)
+            setTextColor(0xFFFFFFFF.toInt())
+            contentDescription = "Пояснення"
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(0xFF1E88E5.toInt())
+            }
+            isClickable = true
+            setOnClickListener { onHint() }
+        }, LinearLayout.LayoutParams(px(40), px(40)).apply { leftMargin = px(10) })
+    }
+
     /** Прокрутка з завжди видимою смугою — щоб було видно, що вміст довший за екран. */
     private fun vScroll(v: View) = ScrollView(this).apply {
         isVerticalScrollBarEnabled = true
@@ -242,7 +262,7 @@ class MainActivity : Activity() {
             infoView.visibility = if (infoShown) View.VISIBLE else View.GONE
             infoBtn.text = if (infoShown) "Інформація про обмін ▾" else "Інформація про обмін ▸"
         }
-        root.addView(infoBtn)
+        root.addView(withHint(infoBtn) { Hints.show(this, "Інформація про обмін", Hints.EXCHANGE) })
         infoView = TextView(this).apply { textSize = 14f; setPadding(0, px(4), 0, px(8)); visibility = View.GONE }
         root.addView(infoView)
 
@@ -252,7 +272,7 @@ class MainActivity : Activity() {
             resView.visibility = if (resShown) View.VISIBLE else View.GONE
             resBtn.text = if (resShown) "Ресурси і акумулятор ▾" else "Ресурси і акумулятор ▸"
         }
-        root.addView(resBtn)
+        root.addView(withHint(resBtn) { Hints.show(this, "Ресурси і акумулятор", Hints.RESOURCES) })
         resView = TextView(this).apply { textSize = 14f; setPadding(0, px(4), 0, px(8)); visibility = View.GONE }
         root.addView(resView)
 
@@ -613,6 +633,7 @@ class MainActivity : Activity() {
             .setTitle("Датчики")
             .setView(vScroll(tv))
             .setPositiveButton("Закрити", null)
+            .setNeutralButton("ⓘ Пояснення") { _, _ -> Hints.show(this, "Датчики", Hints.SENSORS) }
             .create()
         dlg.setOnDismissListener { handler.removeCallbacks(updater) }
         dlg.show()

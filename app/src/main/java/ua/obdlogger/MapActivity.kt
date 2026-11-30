@@ -94,7 +94,14 @@ class MapActivity : Activity() {
             setPadding(px(10), px(6), px(10), px(6))
             background = GradientDrawable().apply { setColor(0xAA000000.toInt()); cornerRadius = px(12).toFloat() }
         }
-        info = TextView(this).apply { textSize = 13f; setTextColor(0xFFFFFFFF.toInt()) }
+        info = TextView(this).apply {
+            textSize = 13f; setTextColor(0xFFFFFFFF.toInt())
+            isClickable = true
+            setOnClickListener {
+                Hints.show(this@MapActivity, "GPS і позиція",
+                    Hints.EXCHANGE.filter { (k, _) -> k.startsWith("GPS") || k.startsWith("Супутники") || k.startsWith("Сигнал") || k.startsWith("Позиція") || k.startsWith("Схоже") || k.startsWith("Ліміт") })
+            }
+        }
         bottom.addView(info)
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
             setMargins(px(112), 0, px(92), px(40))
@@ -263,6 +270,7 @@ class MapActivity : Activity() {
                 if (LoggerState.gpsSpoof) append(" · ⚠ схоже на підміну GPS (✕ червоний)")
             }
         }
+        info.append("   ⓘ")
         map.invalidate()
     }
 
