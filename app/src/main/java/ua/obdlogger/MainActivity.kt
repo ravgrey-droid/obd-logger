@@ -238,13 +238,6 @@ class MainActivity : Activity() {
         val openDash = { startActivity(Intent(this, DashboardActivity::class.java)) }
         tiles.root.setOnClickListener { openDash() }
         root.addView(tiles.root)
-        tiles.hints(this) { openDash() }
-        root.addView(TextView(this).apply {
-            text = "Довге натискання на показник — пояснення"
-            textSize = 12f; setTextColor(0xFF888888.toInt())
-            gravity = Gravity.CENTER
-            setPadding(0, px(2), 0, px(4))
-        })
 
         // 4. «ПРОБЛЕМА» і «Інфо» одним рядком з проміжком.
         val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
