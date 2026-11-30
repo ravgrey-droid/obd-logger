@@ -173,7 +173,7 @@ object SpeedMap {
         return hypot(ax + t * dx, ay + t * dy)
     }
 
-    private fun roadOf(d: Data, pointIdx: Int): Int {
+    fun roadOf(d: Data, pointIdx: Int): Int {
         var lo = 0; var hi = d.start.size - 2
         while (lo < hi) {
             val mid = (lo + hi + 1) ushr 1
@@ -253,6 +253,26 @@ object SpeedMap {
         }
         return Limit(rule, 3, road, dist)
     }
+
+    // ---------------- для мапи ----------------
+
+    /**
+     * Відрізки (індекс точки початку) у прямокутнику клітинок, що покриває межі в 1e-5°.
+     * Відрізок може повторитись у сусідніх клітинках — для малювання це не важливо.
+     */
+    inline fun forSegments(d: Data, minLa: Int, minLo: Int, maxLa: Int, maxLo: Int, f: (Int) -> Unit) {
+        for (c in Math.floorDiv(minLa, CELL_SIZE)..Math.floorDiv(maxLa, CELL_SIZE))
+            for (e in Math.floorDiv(minLo, CELL_SIZE)..Math.floorDiv(maxLo, CELL_SIZE)) {
+                val k = cellKey(c, e)
+                var i = lowerBoundPub(d.index, k shl 32)
+                while (i < d.index.size && (d.index[i] ushr 32) == k) {
+                    f((d.index[i] and 0xFFFFFFFFL).toInt()); i++
+                }
+            }
+    }
+    const val CELL_SIZE = 1000
+    fun cellKey(c: Int, e: Int): Long = key(c, e)
+    fun lowerBoundPub(a: LongArray, v: Long): Int = lowerBound(a, v)
 
     // ---------------- прив'язка до доріг (рахування шляху без GPS) ----------------
 

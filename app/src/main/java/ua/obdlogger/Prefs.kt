@@ -81,6 +81,12 @@ object LoggerState {
     @Volatile var posErr = 0.0
     @Volatile var gpsSpoof = false
     @Volatile var gpsNote = ""
+    /** Поточна позиція для мапи (NaN — невідома), курс; сирий GPS, якщо його відкинуто. */
+    @Volatile var posLat = Double.NaN
+    @Volatile var posLon = Double.NaN
+    @Volatile var posHeading = Double.NaN
+    @Volatile var rawLat = Double.NaN
+    @Volatile var rawLon = Double.NaN
     /** Опис завантаженої карти лімітів, напр. «Дніпропетровська обл., 30.11.2026». */
     @Volatile var mapInfo = ""
     @Volatile var gpsChunkUri: android.net.Uri? = null

@@ -1,0 +1,267 @@
+package ua.obdlogger
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sqrt
+
+/** Слід за останні 10 хв (позиції з GPS і розрахунку). */
+object Track {
+    private const val N = 600
+    private val la = DoubleArray(N); private val lo = DoubleArray(N); private val gps = BooleanArray(N)
+    private var head = 0; private var size = 0
+
+    @Synchronized fun add(lat: Double, lon: Double, fromGps: Boolean) {
+        la[head] = lat; lo[head] = lon; gps[head] = fromGps
+        head = (head + 1) % N; if (size < N) size++
+    }
+    @Synchronized fun clear() { size = 0; head = 0 }
+    /** Від найстарішої до найновішої. */
+    @Synchronized fun forEach(f: (Double, Double, Boolean) -> Unit) {
+        for (k in 0 until size) { val i = (head - size + k + N) % N; f(la[i], lo[i], gps[i]) }
+    }
+}
+
+/**
+ * Схематична мапа з карти лімітів: дороги кольором за лімітом (тег/зона з карти),
+ * сірі — ліміту на карті немає (діє правило ПДР); камери; слід; позиція — стрілка.
+ * Режим «стежити»: позиція в центрі трохи нижче середини, мапа повернута за курсом.
+ * Перетягування — вільний огляд (північ угорі); кнопка «◎» в активності повертає стеження.
+ */
+class MapView(ctx: Context) : View(ctx) {
+
+    private val dens = resources.displayMetrics.density
+    /** Метрів на піксель. */
+    var mpp = 2.5
+    var follow = true
+        set(v) { field = v; onFollowChanged?.invoke(v); invalidate() }
+    var onFollowChanged: ((Boolean) -> Unit)? = null
+    private var cLat = Double.NaN; private var cLon = Double.NaN
+
+    private val road = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; style = Paint.Style.STROKE }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFDDDDDD.toInt(); textSize = 13 * dens }
+    private val path = Path()
+
+    // Буфери ліній за кольором/товщиною: ключ = індекс стилю.
+    private val styles = 3 * COLORS.size
+    private val buf = Array(styles) { FloatArray(4096) }
+    private val bufN = IntArray(styles)
+
+    companion object {
+        // Колір за лімітом (лише коли ліміт з карти); 0 — без ліміту на карті.
+        private val COLORS = intArrayOf(
+            0xFF555B66.toInt(), // правило ПДР / невідомо
+            0xFFB388FF.toInt(), // ≤ 30
+            0xFF4FC3F7.toInt(), // 40
+            0xFF66BB6A.toInt(), // 50
+            0xFFFFEE58.toInt(), // 60–70
+            0xFFFFA726.toInt(), // 80–90
+            0xFFEF5350.toInt(), // 100–110
+            0xFFEC407A.toInt(), // ≥ 120
+        )
+        fun colorIdx(lim: Int, src: Int): Int = when {
+            src == 0 || lim <= 0 -> 0
+            lim <= 30 -> 1; lim <= 40 -> 2; lim <= 50 -> 3; lim <= 70 -> 4
+            lim <= 90 -> 5; lim <= 110 -> 6; else -> 7
+        }
+        /** Легенда для підпису під мапою. */
+        val LEGEND = listOf("≤30" to 1, "40" to 2, "50" to 3, "60–70" to 4, "80–90" to 5, "100–110" to 6, "130" to 7, "правило" to 0)
+        fun legendColor(i: Int) = COLORS[i]
+    }
+
+    private val scaleDet = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(det: ScaleGestureDetector): Boolean {
+            mpp = (mpp / det.scaleFactor).coerceIn(0.5, 20.0); invalidate(); return true
+        }
+    })
+    private var lastX = 0f; private var lastY = 0f; private var dragging = false
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        scaleDet.onTouchEvent(e)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { lastX = e.x; lastY = e.y; dragging = false }
+            MotionEvent.ACTION_MOVE -> if (!scaleDet.isInProgress && e.pointerCount == 1) {
+                val dx = e.x - lastX; val dy = e.y - lastY
+                if (!dragging && hypot(dx, dy) > 12 * dens) dragging = true
+                if (dragging) {
+                    if (follow) {
+                        // Перехід у вільний огляд: північ угорі, центр там, де була позиція.
+                        cLat = LoggerState.posLat; cLon = LoggerState.posLon
+                        if (cLat.isNaN()) return true
+                        follow = false
+                    }
+                    cLat += dy * mpp / 110540.0
+                    cLon -= dx * mpp / (111320.0 * cos(Math.toRadians(cLat)))
+                    lastX = e.x; lastY = e.y
+                    invalidate()
+                }
+            }
+        }
+        return true
+    }
+
+    override fun onDraw(c: Canvas) {
+        c.drawColor(0xFF101418.toInt())
+        val pLat = LoggerState.posLat; val pLon = LoggerState.posLon
+        val pHead = LoggerState.posHeading
+        val w = width.toFloat(); val h = height.toFloat()
+        val cx: Float; val cy: Float
+        val rot: Float
+        if (follow) {
+            if (pLat.isNaN()) {
+                if (cLat.isNaN()) { msg(c, "Позиція невідома — чекаю GPS"); return }
+            } else { cLat = pLat; cLon = pLon }
+            cx = w / 2; cy = h * 0.62f
+            rot = if (!pHead.isNaN()) -pHead.toFloat() else 0f
+        } else {
+            if (cLat.isNaN()) { msg(c, "Позиція невідома"); return }
+            cx = w / 2; cy = h / 2; rot = 0f
+        }
+        val d = SpeedMap.data
+        val kx = 111320.0 * cos(Math.toRadians(cLat))
+        val ky = 110540.0
+        fun sx(lon: Double) = (cx + (lon - cLon) * kx / mpp).toFloat()
+        fun sy(lat: Double) = (cy - (lat - cLat) * ky / mpp).toFloat()
+
+        c.save()
+        c.rotate(rot, cx, cy)
+
+        if (d == null) {
+            drawMe(c, cx, cy, rot, pLat, pLon, pHead, ::sx, ::sy)
+            msg(c, "Карту лімітів не завантажено"); return
+        }
+        // Видима область (з запасом на поворот).
+        val r = hypot(w.toDouble(), h.toDouble()) * mpp
+        val dLa = r / ky; val dLo = r / kx
+        val minLa = ((cLat - dLa) * 1e5).toInt(); val maxLa = ((cLat + dLa) * 1e5).toInt()
+        val minLo = ((cLon - dLo) * 1e5).toInt(); val maxLo = ((cLon + dLo) * 1e5).toInt()
+        java.util.Arrays.fill(bufN, 0)
+        val showMinor = mpp < 8.0
+        var lastS = -1; var road0 = -1; var roadEnd = -1; var style = 0
+        SpeedMap.forSegments(d, minLa, minLo, maxLa, maxLo) { s ->
+            if (s == lastS) return@forSegments
+            lastS = s
+            if (s < road0 || s + 1 >= roadEnd) {
+                val ri = SpeedMap.roadOf(d, s)
+                road0 = d.start[ri]; roadEnd = d.start[ri + 1]
+                val cls = d.cls[ri].toInt()
+                val wIdx = when { cls <= 6 -> 2; cls <= 10 -> 1; else -> 0 }
+                style = if (!showMinor && wIdx == 0) -1
+                    else wIdx * COLORS.size + colorIdx(d.lim[ri].toInt() and 0xFF, d.src[ri].toInt())
+            }
+            if (style < 0) return@forSegments
+            var a = buf[style]; var n = bufN[style]
+            if (n + 4 > a.size) { a = a.copyOf(a.size * 2); buf[style] = a }
+            a[n] = sx(d.lon[s] / 1e5); a[n + 1] = sy(d.lat[s] / 1e5)
+            a[n + 2] = sx(d.lon[s + 1] / 1e5); a[n + 3] = sy(d.lat[s + 1] / 1e5)
+            bufN[style] = n + 4
+        }
+        val base = (1.0 / sqrt(mpp / 2.5)).coerceIn(0.5, 1.6).toFloat()
+        for (wIdx in 0..2) for (ci in COLORS.indices) {
+            val st = wIdx * COLORS.size + ci
+            if (bufN[st] == 0) continue
+            road.color = COLORS[ci]
+            road.strokeWidth = dens * base * when (wIdx) { 2 -> 6f; 1 -> 4f; else -> 2.2f }
+            c.drawLines(buf[st], 0, bufN[st], road)
+        }
+
+        // Камери.
+        fill.color = 0xFFFFFFFF.toInt()
+        stroke.color = 0xFFD32F2F.toInt(); stroke.strokeWidth = 3 * dens
+        for (cam in d.cams) {
+            if (abs(cam.lat - cLat) > dLa || abs(cam.lon - cLon) > dLo) continue
+            val x = sx(cam.lon); val y = sy(cam.lat)
+            c.drawCircle(x, y, 9 * dens, fill); c.drawCircle(x, y, 9 * dens, stroke)
+        }
+
+        // Слід: GPS — блакитний, розрахунок — сірий.
+        stroke.strokeWidth = 3 * dens
+        var px = Float.NaN; var py = 0f
+        Track.forEach { la, lo, g ->
+            val x = sx(lo); val y = sy(la)
+            if (!px.isNaN()) {
+                stroke.color = if (g) 0x9929B6F6.toInt() else 0x99BDBDBD.toInt()
+                c.drawLine(px, py, x, y, stroke)
+            }
+            px = x; py = y
+        }
+
+        // Відкинутий GPS (підміна / стрибок) — червоний хрестик і лінія до нього.
+        val rLat = LoggerState.rawLat; val rLon = LoggerState.rawLon
+        if (!rLat.isNaN() && !pLat.isNaN()) {
+            val x = sx(rLon); val y = sy(rLat)
+            stroke.color = 0xFFFF5252.toInt(); stroke.strokeWidth = 3 * dens
+            val m = 10 * dens
+            c.drawLine(x - m, y - m, x + m, y + m, stroke); c.drawLine(x - m, y + m, x + m, y - m, stroke)
+            stroke.strokeWidth = 1.5f * dens
+            c.drawLine(sx(pLon), sy(pLat), x, y, stroke)
+        }
+
+        drawMe(c, cx, cy, rot, pLat, pLon, pHead, ::sx, ::sy)
+
+        // Масштаб.
+        val barM = niceMeters(mpp * 100 * dens)
+        val barPx = (barM / mpp).toFloat()
+        stroke.color = 0xFFDDDDDD.toInt(); stroke.strokeWidth = 2 * dens
+        val bx = 12 * dens; val by = h - 14 * dens
+        c.drawLine(bx, by, bx + barPx, by, stroke)
+        c.drawText(if (barM >= 1000) "${barM / 1000} км" else "$barM м", bx, by - 6 * dens, text)
+        if (!showMinor) c.drawText("дрібні вулиці приховано — наблизьте", bx, by - 24 * dens, text)
+    }
+
+    private inline fun drawMe(c: Canvas, cx: Float, cy: Float, rot: Float,
+                              pLat: Double, pLon: Double, pHead: Double,
+                              sx: (Double) -> Float, sy: (Double) -> Float) {
+        if (pLat.isNaN()) { c.restore(); return }
+        val x = sx(pLon); val y = sy(pLat)
+        val approx = LoggerState.posSrc != "gps"
+        // Коло похибки.
+        val err = LoggerState.posErr
+        if (approx && !err.isNaN() && err > 0) {
+            fill.color = 0x33FFFFFF
+            c.drawCircle(x, y, (err / mpp).toFloat().coerceAtMost(4000f), fill)
+        }
+        c.restore()
+        // Стрілка — у координатах екрана (після повороту мапи).
+        val ang = if (pHead.isNaN()) Float.NaN else (pHead.toFloat() + rot)
+        val ex: Float; val ey: Float
+        if (follow) { ex = cx; ey = cy } else {
+            val dx = x - cx; val dy = y - cy
+            val rr = Math.toRadians(rot.toDouble())
+            ex = (cx + dx * cos(rr) - dy * kotlin.math.sin(rr)).toFloat()
+            ey = (cy + dx * kotlin.math.sin(rr) + dy * cos(rr)).toFloat()
+        }
+        fill.color = if (approx) 0xFFBDBDBD.toInt() else 0xFFFFFFFF.toInt()
+        stroke.color = 0xFF000000.toInt(); stroke.strokeWidth = 2 * dens
+        if (ang.isNaN()) {
+            c.drawCircle(ex, ey, 10 * dens, fill); c.drawCircle(ex, ey, 10 * dens, stroke)
+            return
+        }
+        c.save(); c.rotate(ang, ex, ey)
+        val s = 14 * dens
+        path.reset()
+        path.moveTo(ex, ey - s); path.lineTo(ex + s * 0.7f, ey + s * 0.8f)
+        path.lineTo(ex, ey + s * 0.35f); path.lineTo(ex - s * 0.7f, ey + s * 0.8f); path.close()
+        c.drawPath(path, fill); c.drawPath(path, stroke)
+        c.restore()
+    }
+
+    private fun msg(c: Canvas, s: String) {
+        val tw = text.measureText(s)
+        c.drawText(s, (width - tw) / 2, height / 2f, text)
+    }
+
+    private fun niceMeters(m: Double): Int {
+        val steps = intArrayOf(10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000)
+        return steps.lastOrNull { it <= m } ?: 10
+    }
+}

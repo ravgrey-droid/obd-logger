@@ -79,7 +79,20 @@ class DashboardActivity : Activity() {
                 Toast.makeText(this@DashboardActivity, "⚠ Подію зафіксовано", Toast.LENGTH_SHORT).show()
             }
         }, LinearLayout.LayoutParams(0, px(80), 1f))
-        row.addView(View(this), LinearLayout.LayoutParams(px(32), 1))
+        row.addView(View(this), LinearLayout.LayoutParams(px(16), 1))
+        // «🗺» — мапа.
+        row.addView(TextView(this).apply {
+            text = "🗺"; textSize = 30f; gravity = Gravity.CENTER
+            contentDescription = "Мапа"
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xFF5A5A5A.toInt())
+                setStroke(px(2), 0xFFBBBBBB.toInt())
+            }
+            isClickable = true
+            setOnClickListener { startActivity(android.content.Intent(this@DashboardActivity, MapActivity::class.java)) }
+        }, LinearLayout.LayoutParams(px(80), px(80)))
+        row.addView(View(this), LinearLayout.LayoutParams(px(16), 1))
         // «Згорнути» — хрестик у кружечку.
         row.addView(TextView(this).apply {
             text = "✕"; textSize = 34f; gravity = Gravity.CENTER

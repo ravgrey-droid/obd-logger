@@ -99,6 +99,9 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
         LoggerState.camDist = -1
         LoggerState.gpsStatus = ""
         LoggerState.posSrc = ""
+        LoggerState.posLat = Double.NaN
+        LoggerState.posLon = Double.NaN
+        LoggerState.rawLat = Double.NaN
         LoggerState.gpsSpoof = false
         LoggerState.gpsNote = ""
         val w = writer
@@ -170,6 +173,13 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
         val o = nav.tick(now, fix, obd, dH, turning, net, SpeedMap.data)
 
         LoggerState.posSrc = o.src
+        LoggerState.posLat = o.lat
+        LoggerState.posLon = o.lon
+        LoggerState.posHeading = o.heading
+        val rejected = o.raw != null && o.src != "gps"
+        LoggerState.rawLat = if (rejected) o.raw!!.lat else Double.NaN
+        LoggerState.rawLon = if (rejected) o.raw!!.lon else Double.NaN
+        if (o.src == "gps" || o.src == "dr") Track.add(o.lat, o.lon, o.src == "gps")
         LoggerState.posErr = o.errM
         LoggerState.gpsSpoof = o.spoof
         LoggerState.gpsNote = o.note
