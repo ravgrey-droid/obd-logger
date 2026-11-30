@@ -30,6 +30,25 @@ class Nav(private val drEnabled: Boolean) {
     var speedK = 1.0; private set
     var spoof = false; private set
 
+    // Збережене з минулої поїздки місце і напрямок (авто зазвичай стоїть так, як його поставили).
+    private var seedLat = Double.NaN; private var seedLon = Double.NaN; private var seedHead = Double.NaN
+
+    /** Підказка з минулої поїздки: де стояло авто і куди дивилось. */
+    fun seed(lat: Double, lon: Double, head: Double) { seedLat = lat; seedLon = lon; seedHead = head }
+
+    private fun applySeed(t: Long, net: Fix?) {
+        if (seedHead.isNaN() || !heading.isNaN()) return
+        if (!lat.isNaN()) {
+            // Позиція вже є (GPS на стоянці без курсу): якщо там само, де стояли, — беремо збережений курс.
+            if (dist(lat, lon, seedLat, seedLon) < 50) heading = seedHead
+            seedHead = Double.NaN
+        } else if (net != null && dist(net.lat, net.lon, seedLat, seedLon) < net.acc + 150) {
+            // GPS немає зовсім, мережа каже «приблизно там само» — стартуємо з місця стоянки.
+            lat = seedLat; lon = seedLon; heading = seedHead; errM = 15.0; lastGood = t
+            seedHead = Double.NaN
+        }
+    }
+
     private var lastTick = 0L
     private var lastGood = 0L
     private var bad = 0
@@ -61,10 +80,13 @@ class Nav(private val drEnabled: Boolean) {
             // Як раніше: лише GPS, без перевірок.
             if (fix != null) {
                 lat = fix.lat; lon = fix.lon; errM = fix.acc
+                if (!fix.bearing.isNaN()) heading = fix.bearing
                 return Out(fix.lat, fix.lon, "gps", fix.acc, fix.bearing, "", fix, false)
             }
             return Out(Double.NaN, Double.NaN, "", 0.0, Double.NaN, "", null, false)
         }
+
+        applySeed(t, net)
 
         // 1. Прогноз: зсув за OBD-швидкістю і поворот за гіроскопом.
         val known = !lat.isNaN() && !heading.isNaN()

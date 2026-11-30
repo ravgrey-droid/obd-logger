@@ -35,6 +35,15 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("warn_r", 18)
         set(v) = sp.edit().putInt("warn_r", v).apply()
 
+    /** Де стояло авто і куди дивилось наприкінці останньої поїздки (широта, довгота, курс). */
+    var parked: Triple<Double, Double, Double>?
+        get() {
+            val s = sp.getString("parked", null) ?: return null
+            val p = s.split(',').mapNotNull { it.toDoubleOrNull() }
+            return if (p.size == 3) Triple(p[0], p[1], p[2]) else null
+        }
+        set(v) = sp.edit().putString("parked", v?.let { "${it.first},${it.second},${it.third}" }).apply()
+
     /** Мапа: північ угорі (інакше — за курсом). */
     var mapNorthUp: Boolean
         get() = sp.getBoolean("map_north", false)

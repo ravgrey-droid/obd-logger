@@ -32,7 +32,11 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
     private val exec = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val dr = Prefs(ctx).drEnabled
-    private val nav = Nav(dr)
+    private val prefs = Prefs(ctx)
+    private val nav = Nav(dr).also { n ->
+        prefs.parked?.let { (la, lo, h) -> n.seed(la, lo, h) }
+    }
+    private var lastSave = 0L
     @Volatile private var writer: GpsWriter? = null
     private var lastRoad = -1
     private var beepedCam: SpeedMap.Cam? = null
@@ -89,6 +93,7 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
 
     fun stop() {
         running = false
+        saveParked(force = true)
         main.removeCallbacks(tickTask)
         try { lm?.removeUpdates(this) } catch (_: Exception) {}
         try { sm?.unregisterListener(this) } catch (_: Exception) {}
@@ -120,6 +125,15 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
         gpsFix = f
         LoggerState.gpsSpeed = spd
         LoggerState.gpsAcc = acc
+    }
+
+    /** Запам'ятати місце і напрямок (для старту наступної поїздки без GPS). */
+    private fun saveParked(force: Boolean) {
+        lastSave = System.currentTimeMillis()
+        val la = nav.lat; val lo = nav.lon; val h = nav.heading
+        if (la.isNaN() || h.isNaN() || nav.errM > 50) return
+        if (!force && LoggerState.posSrc != "gps" && LoggerState.posSrc != "dr") return
+        prefs.parked = Triple(la, lo, h)
     }
 
     // ---------------- датчики ----------------
@@ -173,6 +187,7 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
         val o = nav.tick(now, fix, obd, dH, turning, net, SpeedMap.data)
 
         LoggerState.posSrc = o.src
+        if (now - lastSave > 10_000) saveParked(force = false)
         LoggerState.posLat = o.lat
         LoggerState.posLon = o.lon
         LoggerState.posHeading = o.heading
