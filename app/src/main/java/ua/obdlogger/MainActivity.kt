@@ -78,6 +78,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         loadDevices()
+        if (!LoggerState.running) LoggerService.showIdle(this)
         shownEventsVersion = -1
         handler.post(tick)
     }

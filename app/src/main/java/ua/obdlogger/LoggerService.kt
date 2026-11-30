@@ -38,6 +38,36 @@ class LoggerService : Service() {
             ctx.startForegroundService(Intent(ctx, LoggerService::class.java).setAction(ACTION_START))
         }
 
+        /**
+         * Шторка, коли логер зупинено: «OBD Логер зупинено», кнопка «Старт»,
+         * натискання відкриває застосунок. Той самий id, що й у робочої шторки.
+         */
+        fun showIdle(ctx: Context) {
+            if (LoggerState.running) return
+            val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+            nm.createNotificationChannel(
+                NotificationChannel(CH_STATUS, "Стан логера", NotificationManager.IMPORTANCE_LOW)
+            )
+            val openApp = PendingIntent.getActivity(
+                ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+            )
+            val startPI = PendingIntent.getForegroundService(
+                ctx, 4, Intent(ctx, LoggerService::class.java).setAction(ACTION_START),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val n = Notification.Builder(ctx, CH_STATUS)
+                .setSmallIcon(R.drawable.ic_stat)
+                .setContentTitle("OBD Логер зупинено")
+                .setContentText("Натисніть «Старт», щоб почати запис")
+                .setColor(StateColors.ORANGE)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setContentIntent(openApp)
+                .addAction(Notification.Action.Builder(Icon.createWithResource(ctx, R.drawable.ic_stat), "▶ Старт", startPI).build())
+                .build()
+            try { nm.notify(NOTIF_ID, n) } catch (_: Exception) {}
+        }
+
         fun stop(ctx: Context) {
             ctx.startService(Intent(ctx, LoggerService::class.java).setAction(ACTION_STOP))
         }
@@ -73,6 +103,7 @@ class LoggerService : Service() {
             shutdown()
             return START_NOT_STICKY
         }
+        if (action == ACTION_START) prefs.enabled = true
         if (action == null && !prefs.enabled) {
             stopSelf()
             return START_NOT_STICKY
@@ -107,6 +138,7 @@ class LoggerService : Service() {
         LoggerState.live = ""
         LoggerState.hz = 0.0
         stopForeground(STOP_FOREGROUND_REMOVE)
+        showIdle(this)
         stopSelf()
     }
 

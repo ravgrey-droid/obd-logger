@@ -8,7 +8,9 @@ import android.content.Intent
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (Prefs(context).enabled) {
-            try { LoggerService.start(context) } catch (_: Exception) {}
+            try { LoggerService.start(context) } catch (_: Exception) { LoggerService.showIdle(context) }
+        } else {
+            LoggerService.showIdle(context)  // шторка зі «Старт» і після перезавантаження
         }
     }
 }
