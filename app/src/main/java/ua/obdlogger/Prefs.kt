@@ -81,6 +81,8 @@ object LoggerState {
     @Volatile var posErr = 0.0
     @Volatile var gpsSpoof = false
     @Volatile var gpsNote = ""
+    /** Початок поточної сесії з'єднання з авто (мс). */
+    @Volatile var sessionStart = 0L
     /** Поточна позиція для мапи (NaN — невідома), курс; сирий GPS, якщо його відкинуто. */
     @Volatile var posLat = Double.NaN
     @Volatile var posLon = Double.NaN

@@ -57,6 +57,9 @@ class MainActivity : Activity() {
     private lateinit var infoBtn: Button
     private lateinit var infoView: TextView
     private var infoShown = false
+    private lateinit var resBtn: Button
+    private lateinit var resView: TextView
+    private var resShown = false
     private var shownEventsVersion = -1
     private var addresses: List<String> = emptyList()
     private val handler = Handler(Looper.getMainLooper())
@@ -73,6 +76,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        ResMon.start(this)
         store = LogStore(this)
         updateMapInfo()
         if (SpeedMap.data == null) SpeedMap.loadAsync(filesDir)
@@ -173,6 +177,16 @@ class MainActivity : Activity() {
         infoView = TextView(this).apply { textSize = 14f; setPadding(0, px(4), 0, px(8)); visibility = View.GONE }
         root.addView(infoView)
 
+        // 6а. Ресурси і акумулятор (розгортається).
+        resBtn = button("Ресурси і акумулятор ▸") {
+            resShown = !resShown
+            resView.visibility = if (resShown) View.VISIBLE else View.GONE
+            resBtn.text = if (resShown) "Ресурси і акумулятор ▾" else "Ресурси і акумулятор ▸"
+        }
+        root.addView(resBtn)
+        resView = TextView(this).apply { textSize = 14f; setPadding(0, px(4), 0, px(8)); visibility = View.GONE }
+        root.addView(resView)
+
         // 7. Експорт.
         root.addView(button("Надіслати архів логів") { shareArchive() })
 
@@ -182,6 +196,7 @@ class MainActivity : Activity() {
     private fun refresh() {
         toggleBtn.text = if (LoggerState.running) "Стоп" else "Старт"
         statusView.text = (if (LoggerState.running) "● " else "○ ") + LoggerState.status
+        resView.text = ResMon.text
         infoView.text = buildString {
             append("Частота опитування: ")
             append(if (LoggerState.hz > 0) String.format(Locale.US, "%.1f Гц", LoggerState.hz) else "—")

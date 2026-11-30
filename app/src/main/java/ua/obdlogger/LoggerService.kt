@@ -85,6 +85,7 @@ class LoggerService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
+        ResMon.start(this)
         super.onCreate()
         prefs = Prefs(this)
         store = LogStore(this)
@@ -287,6 +288,7 @@ class LoggerService : Service() {
         val cols = active + Pids.VOLT
         try { store.archiveOrphans() } catch (_: Exception) {}
         val sessionStart = System.currentTimeMillis()
+        LoggerState.sessionStart = sessionStart
         var part = 1
         var trip = try { store.openTrip(cols, prefs.car, sessionStart, part) } catch (_: Exception) { null }
         setStatus(if (trip != null) "Пишу лог · протокол ${elm.protocol}" else "Читаю (файл логу не створено!) · протокол ${elm.protocol}")
