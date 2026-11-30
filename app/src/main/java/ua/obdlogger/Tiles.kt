@@ -22,6 +22,8 @@ class Tiles(private val ctx: Context, private val big: Boolean) {
     private val rpm: TextView
     private val fuel: TextView
     private val fuelLabel: TextView
+    private val sign: LimitSign
+    private val cam: TextView
 
     init {
         val speedSize = if (big) 110f else 44f
@@ -31,6 +33,25 @@ class Tiles(private val ctx: Context, private val big: Boolean) {
 
         val row1 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         speed = tile(row1, "км/год", speedSize, labelSize, pad).first
+        // Плитка швидкості: знак ліміту в лівому верхньому куті + рядок про камеру.
+        val speedBox = boxes.last()
+        row1.removeView(speedBox)
+        cam = TextView(ctx).apply { textSize = labelSize; gravity = Gravity.CENTER; visibility = android.view.View.GONE }
+        speedBox.addView(cam)
+        texts.add(cam)
+        val frame = android.widget.FrameLayout(ctx)
+        frame.addView(speedBox, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT))
+        val signSize = if (big) 110 else 46
+        sign = LimitSign(ctx)
+        frame.addView(sign, android.widget.FrameLayout.LayoutParams(px(signSize), px(signSize)).apply {
+            gravity = Gravity.TOP or Gravity.START
+            setMargins(px(10), px(10), 0, 0)
+        })
+        row1.addView(frame, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            setMargins(px(4), px(4), px(4), px(4))
+        })
+        (speedBox.layoutParams as android.widget.FrameLayout.LayoutParams).setMargins(0, 0, 0, 0)
         root.addView(row1)
 
         val row2 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
@@ -76,6 +97,17 @@ class Tiles(private val ctx: Context, private val big: Boolean) {
         else { bg = StateColors.bg(connected); tc = StateColors.fg(connected) }
         for (b in boxes) (b.background as GradientDrawable).setColor(bg)
         for (t in texts) t.setTextColor(tc)
+        // Ліміт і камера (з GPS і карти).
+        sign.limit = if (LoggerState.gpsOn) LoggerState.limit else 0
+        val cd = LoggerState.camDist
+        if (LoggerState.gpsOn && cd >= 0) {
+            cam.visibility = android.view.View.VISIBLE
+            cam.text = "📷 " + (if (cd >= 1000) String.format(Locale.US, "%.1f км", cd / 1000.0) else "$cd м") +
+                (if (LoggerState.camLimit > 0) " · ${LoggerState.camLimit}" else "")
+        } else {
+            cam.visibility = android.view.View.GONE
+        }
+
         val v = LoggerState.values
         if (v == null) {
             speed.text = "—"; rpm.text = "—"; fuel.text = "—"; fuelLabel.text = "л/год"

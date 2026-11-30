@@ -40,6 +40,9 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQ_BT_ENABLE = 2
+        private const val REQ_LOCATION = 3
+        private const val REQ_BG_LOCATION = 4
+        private const val MAP_URL = "https://github.com/ravgrey-droid/obd-logger/releases/download/speedmap/speedmap_%s.zip"
         private const val GREEN = 0xFFA5D6A7.toInt()     // усі події описані
         private const val LIGHT_RED = 0xFFEF9A9A.toInt() // є неописані
     }
@@ -71,6 +74,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         store = LogStore(this)
+        updateMapInfo()
+        if (SpeedMap.data == null) SpeedMap.loadAsync(filesDir)
         buildUi()
         requestPerms()
     }
@@ -185,6 +190,15 @@ class MainActivity : Activity() {
             append("\nПідтримує: ").append(LoggerState.supported.ifEmpty { "—" })
             if (LoggerState.supportedHex.isNotEmpty()) append("\nPID від ЕБУ: ").append(LoggerState.supportedHex)
             LoggerState.chunkName?.let { append("\nПоточний файл: ").append(it) }
+            append("\nGPS: ").append(when {
+                !prefs.gpsEnabled -> "вимкнено (коліщатко → GPS)"
+                LoggerState.gpsOn -> LoggerState.gpsStatus
+                LoggerState.gpsStatus.isNotEmpty() -> LoggerState.gpsStatus
+                else -> "увімкнеться разом зі зв'язком з авто"
+            })
+            if (LoggerState.gpsOn && LoggerState.limit > 0) append(" · ліміт ").append(LoggerState.limit).append(when (LoggerState.limitSrc) {
+                1 -> " (знак на карті)"; 2 -> " (зона на карті)"; 3 -> " (правило ПДР)"; else -> "" })
+            append("\nКарта лімітів: ").append(LoggerState.mapInfo.ifEmpty { "не завантажена" })
         }
         tiles.update()
         if (shownEventsVersion != LoggerState.filesVersion) {
@@ -205,7 +219,11 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        loadDevices()
+        when (requestCode) {
+            REQ_LOCATION -> if (hasFineLocation()) enableGps() else toast("Без дозволу на місцезнаходження GPS не працюватиме")
+            REQ_BG_LOCATION -> if (hasBgLocation()) toast("GPS працюватиме і у фоні")
+            else -> loadDevices()
+        }
     }
 
     private fun btAdapter(): BluetoothAdapter? = getSystemService(BluetoothManager::class.java)?.adapter
@@ -289,10 +307,15 @@ class MainActivity : Activity() {
     }
 
     private fun settingsDialog() {
+        val map = prefs.mapRegion
         val items = arrayOf(
             "Bluetooth (спарити адаптер)",
             "Дозволити роботу у фоні",
-            "Підсвітка фону за швидкістю (експериментально): " + if (prefs.speedHighlight) "увімк." else "вимк.",
+            "GPS: запис координат і ліміти (експериментально): " + if (prefs.gpsEnabled) "увімк." else "вимк.",
+            "Карта лімітів — Дніпропетровська обл. (~1 МБ): " + if (map == REGION_DNIPRO) "оновити" else "завантажити",
+            "Карта лімітів — Україна (~19 МБ): " + if (map == REGION_UA) "оновити" else "завантажити",
+            "Видалити карту лімітів" + if (map != null) " ($map)" else " (не завантажена)",
+            "Підсвітка фону відносно ліміту (експериментально): " + if (prefs.speedHighlight) "увімк." else "вимк.",
         )
         AlertDialog.Builder(this)
             .setTitle("Налаштування")
@@ -300,16 +323,133 @@ class MainActivity : Activity() {
                 when (which) {
                     0 -> startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
                     1 -> askBattery()
-                    2 -> {
+                    2 -> toggleGps()
+                    3 -> downloadMap("dnipro_oblast", REGION_DNIPRO)
+                    4 -> downloadMap("ukraine", REGION_UA)
+                    5 -> deleteMap()
+                    6 -> {
                         prefs.speedHighlight = !prefs.speedHighlight
                         toast(if (prefs.speedHighlight)
-                            "Підсвітка увімкнена: 60–70 світло-помаранчевий, 70–90 помаранчевий, від 90 червоний"
+                            "Підсвітка увімкнена (повноекранна панель): до +10 світло-помаранчевий, +10…+20 помаранчевий, більш як +20 червоний"
                         else "Підсвітка вимкнена")
                     }
                 }
             }
             .setNegativeButton("Закрити", null)
             .show()
+    }
+
+    // ---------------- GPS ----------------
+
+    private fun hasFineLocation() =
+        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun hasBgLocation() =
+        checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun toggleGps() {
+        if (prefs.gpsEnabled) {
+            prefs.gpsEnabled = false
+            toast("GPS вимкнено")
+            refreshServiceType()
+            return
+        }
+        if (!hasFineLocation()) {
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), REQ_LOCATION)
+            return
+        }
+        enableGps()
+    }
+
+    private fun enableGps() {
+        prefs.gpsEnabled = true
+        if (SpeedMap.data == null && prefs.mapRegion == null) toast("GPS увімкнено. Для лімітів завантажте карту в налаштуваннях")
+        else toast("GPS увімкнено")
+        if (!hasBgLocation()) {
+            AlertDialog.Builder(this)
+                .setTitle("GPS у фоні")
+                .setMessage("Щоб GPS працював, коли логер стартує сам (після перезавантаження чи зі шторки), " +
+                    "дайте дозвіл «Дозволити завжди». Без нього GPS працює, лише якщо логер запущено з відкритого застосунку.")
+                .setPositiveButton("Дати дозвіл") { _, _ ->
+                    requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), REQ_BG_LOCATION)
+                }
+                .setNegativeButton("Пізніше", null)
+                .show()
+        }
+        refreshServiceType()
+    }
+
+    /** Перезапуск foreground-сервісу з потрібним типом (GPS увімк./вимк.). */
+    private fun refreshServiceType() {
+        if (LoggerState.running) {
+            LoggerService.start(this)
+            toast("Зміни GPS діятимуть з наступного з'єднання з авто")
+        }
+    }
+
+    // ---------------- Карта лімітів ----------------
+
+    private val REGION_DNIPRO = "Дніпропетровська обл."
+    private val REGION_UA = "Україна"
+
+    private fun updateMapInfo() {
+        val r = prefs.mapRegion
+        LoggerState.mapInfo = if (r == null || !SpeedMap.binFile(filesDir).exists()) "" else
+            r + ", завантажено " + SimpleDateFormat("dd.MM.yyyy", Locale.US).format(Date(prefs.mapDate))
+    }
+
+    private fun downloadMap(code: String, region: String) {
+        toast("Завантажую карту: $region…")
+        Thread {
+            try {
+                val conn = java.net.URL(String.format(MAP_URL, code)).openConnection() as java.net.HttpURLConnection
+                conn.instanceFollowRedirects = true
+                conn.connectTimeout = 15000
+                conn.readTimeout = 30000
+                if (conn.responseCode != 200) throw java.io.IOException("HTTP ${conn.responseCode}")
+                val tmp = java.io.File(cacheDir, "speedmap.zip")
+                conn.inputStream.use { inp -> tmp.outputStream().use { inp.copyTo(it) } }
+                val binTmp = java.io.File(filesDir, "speedmap.bin.tmp")
+                val camTmp = java.io.File(filesDir, "speedcams.csv.tmp")
+                camTmp.delete()
+                java.util.zip.ZipInputStream(tmp.inputStream()).use { zis ->
+                    var e = zis.nextEntry
+                    while (e != null) {
+                        when {
+                            e.name.endsWith(".bin") -> binTmp.outputStream().use { zis.copyTo(it) }
+                            e.name.startsWith("speedcams") -> camTmp.outputStream().use { zis.copyTo(it) }
+                        }
+                        e = zis.nextEntry
+                    }
+                }
+                tmp.delete()
+                if (!binTmp.exists() || binTmp.length() < 10) throw java.io.IOException("у файлі немає карти")
+                binTmp.renameTo(SpeedMap.binFile(filesDir))
+                if (camTmp.exists()) camTmp.renameTo(SpeedMap.camsFile(filesDir))
+                prefs.mapRegion = region
+                prefs.mapDate = System.currentTimeMillis()
+                updateMapInfo()
+                SpeedMap.clear()
+                val d = SpeedMap.load(filesDir)
+                SpeedMap.install(d)
+                runOnUiThread {
+                    if (d == null) toast("Карту завантажено, але не вдалося прочитати")
+                    else toast("Карту завантажено: $region · доріг ${d.cls.size}, камер ${d.cams.size}")
+                }
+            } catch (e: Exception) {
+                runOnUiThread { toast("Не вдалося завантажити карту: ${e.message}") }
+            }
+        }.start()
+    }
+
+    private fun deleteMap() {
+        if (prefs.mapRegion == null) { toast("Карту не завантажено"); return }
+        SpeedMap.binFile(filesDir).delete()
+        SpeedMap.camsFile(filesDir).delete()
+        SpeedMap.clear()
+        prefs.mapRegion = null
+        updateMapInfo()
+        toast("Карту лімітів видалено")
     }
 
     // ---------------- Датчики ----------------

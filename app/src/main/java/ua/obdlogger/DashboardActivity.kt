@@ -114,19 +114,23 @@ class DashboardActivity : Activity() {
     }
 
     /**
-     * Фон: чорний; експериментально (налаштування) — за швидкістю:
-     * 60–70 світло-помаранчевий, 70–90 яскраво-помаранчевий, від 90 червоний.
+     * Фон: чорний; експериментально (налаштування) — відносно ліміту з карти:
+     * до +10 світло-помаранчевий, +10…+20 яскраво-помаранчевий, більш як +20 червоний.
      */
     private fun refresh() {
         var bg = 0xFF000000.toInt()
         val v = LoggerState.values
-        if (prefs.speedHighlight && LoggerState.connected && v != null) {
+        val lim = if (LoggerState.gpsOn) LoggerState.limit else 0
+        if (prefs.speedHighlight && LoggerState.connected && v != null && lim > 0) {
             val sp = Fuel.speed(v)
-            if (!sp.isNaN()) bg = when {
-                sp >= 90 -> 0xFFE53935.toInt()
-                sp >= 70 -> 0xFFFF9800.toInt()
-                sp >= 60 -> 0xFFFFCC80.toInt()
-                else -> bg
+            if (!sp.isNaN()) {
+                val over = sp - lim
+                bg = when {
+                    over > 20 -> 0xFFE53935.toInt()
+                    over > 10 -> 0xFFFF9800.toInt()
+                    over > 0 -> 0xFFFFCC80.toInt()
+                    else -> bg
+                }
             }
         }
         root.setBackgroundColor(bg)

@@ -75,6 +75,7 @@ class LoggerService : Service() {
 
     private lateinit var prefs: Prefs
     private lateinit var store: LogStore
+    private var gps: Gps? = null
     private lateinit var nm: NotificationManager
     private var worker: Thread? = null
     @Volatile private var running = false
@@ -94,6 +95,11 @@ class LoggerService : Service() {
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "obdlogger:poll")
             .apply { setReferenceCounted(false) }
+        if (SpeedMap.data == null) SpeedMap.loadAsync(filesDir)
+        if (LoggerState.mapInfo.isEmpty() && prefs.mapRegion != null && SpeedMap.binFile(filesDir).exists()) {
+            LoggerState.mapInfo = prefs.mapRegion + ", завантажено " +
+                java.text.SimpleDateFormat("dd.MM.yyyy", Locale.US).format(java.util.Date(prefs.mapDate))
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -118,13 +124,31 @@ class LoggerService : Service() {
         return START_STICKY
     }
 
-    private fun goForeground(): Boolean = try {
-        startForeground(NOTIF_ID, statusNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        true
-    } catch (e: Exception) {
-        LoggerState.status = "Не вдалося запустити: ${e.message} (перевірте дозвіл Bluetooth)"
-        stopSelf()
-        false
+    private fun hasLocationPerm() =
+        checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** Foreground: connectedDevice, а з увімкненим GPS — ще й location (якщо дозволено). */
+    private fun goForeground(): Boolean {
+        val base = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        if (prefs.gpsEnabled && hasLocationPerm()) {
+            try {
+                startForeground(NOTIF_ID, statusNotification(), base or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+                LoggerState.gpsAllowed = true
+                return true
+            } catch (e: Exception) {
+                // Запуск з фону без дозволу «завжди» — працюємо без GPS.
+                LoggerState.gpsStatus = "GPS недоступний у фоні: дайте дозвіл «Дозволити завжди»"
+            }
+        }
+        LoggerState.gpsAllowed = false
+        return try {
+            startForeground(NOTIF_ID, statusNotification(), base)
+            true
+        } catch (e: Exception) {
+            LoggerState.status = "Не вдалося запустити: ${e.message} (перевірте дозвіл Bluetooth)"
+            stopSelf()
+            false
+        }
     }
 
     private fun shutdown() {
@@ -255,6 +279,9 @@ class LoggerService : Service() {
         LoggerState.supportedHex = elm.supported.sorted().joinToString(" ") { "%02X".format(it) } +
             String.format(java.util.Locale.US, " · масштаб MAP %.2f, λ %.0f", Pids.mapScale, Pids.lambdaScale)
         acquireWake()
+        if (prefs.gpsEnabled && LoggerState.gpsAllowed) {
+            gps = Gps(this, store).also { it.start() }
+        }
         LoggerState.connected = true
         updateNotification(force = true)
         val cols = active + Pids.VOLT
@@ -322,6 +349,8 @@ class LoggerService : Service() {
                 LoggerState.chunkName = null
                 store.archiveChunk(it.uri, it.name)
             }
+            gps?.stop()
+            gps = null
             releaseWake()
             LoggerState.live = ""
             LoggerState.values = null

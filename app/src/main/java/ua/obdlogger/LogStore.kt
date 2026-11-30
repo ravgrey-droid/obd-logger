@@ -86,7 +86,7 @@ class LogStore(private val ctx: Context) {
 
     /** trip_20261129_183507.csv → obd_2026-11-29.zip */
     private fun archiveNameFor(chunkName: String): String {
-        val d = Regex("trip_(\\d{4})(\\d{2})(\\d{2})_").find(chunkName)
+        val d = Regex("(?:trip|gps)_(\\d{4})(\\d{2})(\\d{2})_").find(chunkName)
             ?: return "obd_" + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) + ".zip"
         val (y, m, dd) = d.destructured
         return "obd_$y-$m-$dd.zip"
@@ -144,21 +144,43 @@ class LogStore(private val ctx: Context) {
         } catch (_: Exception) {}
     }
 
-    /** Кладе копію поточного (ще відкритого) шматка в архів — перед відправкою. */
-    fun snapshotCurrent(): Unit {
-        val uri = LoggerState.chunkUri ?: return
-        val name = LoggerState.chunkName ?: return
+    /** Кладе копії поточних (ще відкритих) шматків — лог і GPS — в архів перед відправкою. */
+    fun snapshotCurrent() {
+        snapshot(LoggerState.chunkUri, LoggerState.chunkName)
+        snapshot(LoggerState.gpsChunkUri, LoggerState.gpsChunkName)
+    }
+
+    private fun snapshot(uri: Uri?, name: String?) {
+        if (uri == null || name == null) return
         try {
             val data = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return
             putInArchive(archiveNameFor(name), name, data)
         } catch (_: Exception) {}
     }
 
+    /** Новий шматок GPS-логу gps_ДАТА_ЧАС.csv. */
+    fun openGps(): GpsWriter? {
+        val start = System.currentTimeMillis()
+        val name = "gps_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(start)) + ".csv"
+        val uri = create(name, "text/csv") ?: return null
+        val os = resolver.openOutputStream(uri, "w") ?: return null
+        val w = BufferedWriter(OutputStreamWriter(os, Charsets.UTF_8))
+        w.write("# OBD Логер — GPS\n")
+        w.write("# limit_src: 1=тег maxspeed з карти, 2=зона з карти, 3=правило ПДР (населений пункт 50 / поза 90 / автомагістраль 130 / житлова 20), 0=немає\n")
+        w.write("# карта: " + (LoggerState.mapInfo.ifEmpty { "не завантажена" }) + "\n")
+        w.write("time,lat,lon,acc_m,gps_speed_kmh,bearing_deg,obd_speed_kmh,limit_kmh,limit_src,cam_dist_m,cam_limit_kmh\n")
+        w.flush()
+        LoggerState.gpsChunkUri = uri
+        LoggerState.gpsChunkName = name
+        LoggerState.filesVersion++
+        return GpsWriter(uri, name, w, start)
+    }
+
     /** Шматки, що лишились неархівованими (застосунок закрили посеред запису, старі логи). */
     fun archiveOrphans() {
-        val current = LoggerState.chunkUri
+        val current = setOf(LoggerState.chunkUri, LoggerState.gpsChunkUri)
         for (f in list()) {
-            if (f.name.startsWith("trip_") && f.name.endsWith(".csv") && f.uri != current) {
+            if ((f.name.startsWith("trip_") || f.name.startsWith("gps_")) && f.name.endsWith(".csv") && f.uri !in current) {
                 archiveChunk(f.uri, f.name)
             }
         }
@@ -225,6 +247,27 @@ class TripWriter(
         } catch (_: Exception) {}
     }
 
+    fun close() {
+        try { w.flush(); w.close() } catch (_: Exception) {}
+    }
+}
+
+class GpsWriter(val uri: Uri, val name: String, private val w: BufferedWriter, val start: Long) {
+    private val tf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
+    private var n = 0
+
+    @Synchronized
+    fun write(t: Long, fields: List<String>) {
+        try {
+            w.write(tf.format(Date(t)))
+            w.write(",")
+            w.write(fields.joinToString(","))
+            w.write("\n")
+            if (++n % 10 == 0) w.flush()
+        } catch (_: Exception) {}
+    }
+
+    @Synchronized
     fun close() {
         try { w.flush(); w.close() } catch (_: Exception) {}
     }

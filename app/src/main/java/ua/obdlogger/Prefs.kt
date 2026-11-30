@@ -22,6 +22,20 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("speedHighlight", false)
         set(v) = sp.edit().putBoolean("speedHighlight", v).apply()
 
+    /** GPS: запис координат і ліміти (експериментально). */
+    var gpsEnabled: Boolean
+        get() = sp.getBoolean("gps", false)
+        set(v) = sp.edit().putBoolean("gps", v).apply()
+
+    /** Завантажена карта лімітів: назва регіону і дата завантаження. */
+    var mapRegion: String?
+        get() = sp.getString("mapRegion", null)
+        set(v) = sp.edit().putString("mapRegion", v).apply()
+
+    var mapDate: Long
+        get() = sp.getLong("mapDate", 0)
+        set(v) = sp.edit().putLong("mapDate", v).apply()
+
     var car: String
         get() = sp.getString("car", null)
             ?: "Renault Sandero Stepway 2020, 0.9 TCe H4Bt, Easy-R"
@@ -44,6 +58,24 @@ object LoggerState {
     /** Усі PID, які оголошує ЕБУ (hex), і масштаби з 4F. */
     @Volatile var supportedHex = ""
     @Volatile var filesVersion = 0
+    // ---- GPS і ліміти ----
+    /** Сервіс отримав право на геолокацію (тип foreground-сервісу location). */
+    @Volatile var gpsAllowed = false
+    @Volatile var gpsOn = false
+    @Volatile var gpsStatus = ""
+    @Volatile var gpsSpeed = Double.NaN
+    @Volatile var gpsAcc = Double.NaN
+    /** Поточний ліміт, км/год (0 — невідомо) і джерело: 1 тег карти, 2 зона, 3 правило ПДР. */
+    @Volatile var limit = 0
+    @Volatile var limitSrc = 0
+    /** Камера попереду: відстань, м (-1 — немає) і ліміт на ній. */
+    @Volatile var camDist = -1
+    @Volatile var camLimit = 0
+    /** Опис завантаженої карти лімітів, напр. «Дніпропетровська обл., 30.11.2026». */
+    @Volatile var mapInfo = ""
+    @Volatile var gpsChunkUri: android.net.Uri? = null
+    @Volatile var gpsChunkName: String? = null
+
     /** Поточний відкритий шматок логу (для копії в архів перед відправкою). */
     @Volatile var chunkUri: android.net.Uri? = null
     @Volatile var chunkName: String? = null
