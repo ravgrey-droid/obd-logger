@@ -255,3 +255,24 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
         } catch (_: Exception) {}
     }
 }
+
+/**
+ * Тест (меню мапи): GPS телефона без підключення до авто — позиція, ліміти, камери, мапа,
+ * запис gps_*.csv. Вимикається при виході з мапи або коли починається сесія з авто.
+ */
+object TestGps {
+    private var g: Gps? = null
+    val on: Boolean get() = g != null
+
+    fun start(ctx: Context) {
+        if (g != null || LoggerState.gpsOn) return
+        val app = ctx.applicationContext
+        g = Gps(app, LogStore(app)).also { it.start() }
+    }
+
+    fun stop() {
+        val x = g ?: return
+        g = null
+        x.stop()
+    }
+}

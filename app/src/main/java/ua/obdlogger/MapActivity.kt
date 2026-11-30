@@ -126,9 +126,38 @@ class MapActivity : Activity() {
     /** Меню «☰». */
     private fun menu() {
         android.app.AlertDialog.Builder(this)
-            .setItems(arrayOf("Легенда")) { _, which -> if (which == 0) legend() }
+            .setItems(arrayOf(
+                "Легенда",
+                "Тест: позиція телефона без авто — " + if (TestGps.on) "вимкнути" else "увімкнути",
+            )) { _, which ->
+                when (which) {
+                    0 -> legend()
+                    1 -> toggleTestGps()
+                }
+            }
             .show()
     }
+
+    private fun toggleTestGps() {
+        if (TestGps.on) { TestGps.stop(); Toast.makeText(this, "Тест GPS вимкнено", Toast.LENGTH_SHORT).show(); return }
+        if (LoggerState.gpsOn) { Toast.makeText(this, "GPS уже працює (сесія з авто)", Toast.LENGTH_SHORT).show(); return }
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION,
+                android.Manifest.permission.ACCESS_COARSE_LOCATION), 7)
+            return
+        }
+        TestGps.start(this)
+        Toast.makeText(this, "Тест GPS: позиція телефона без авто (до виходу з мапи)", Toast.LENGTH_LONG).show()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 7 && grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            TestGps.start(this)
+        }
+    }
+
+    override fun onDestroy() { TestGps.stop(); super.onDestroy() }
 
     private fun legend() {
         val box = LinearLayout(this).apply {
@@ -193,8 +222,10 @@ class MapActivity : Activity() {
         root.setBackgroundColor(bg)
 
         info.text = when {
-            !prefs.gpsEnabled -> "GPS вимкнено (коліщатко → GPS)"
-            !LoggerState.gpsOn -> "GPS увімкнеться разом зі зв'язком з авто"
+            TestGps.on -> "Тест (без авто): " + LoggerState.gpsStatus +
+                (if (LoggerState.posSrc == "net") String.format(Locale.US, " · позиція з мережі ±%.0f м", LoggerState.posErr) else "")
+            !prefs.gpsEnabled -> "GPS вимкнено (коліщатко → GPS; або ☰ → Тест)"
+            !LoggerState.gpsOn -> "GPS увімкнеться разом зі зв'язком з авто (або ☰ → Тест)"
             else -> buildString {
                 append(when (LoggerState.posSrc) {
                     "gps" -> LoggerState.gpsStatus

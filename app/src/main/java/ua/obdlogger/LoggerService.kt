@@ -51,8 +51,10 @@ class LoggerService : Service() {
             val openApp = PendingIntent.getActivity(
                 ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
             )
-            val startPI = PendingIntent.getForegroundService(
-                ctx, 4, Intent(ctx, LoggerService::class.java).setAction(ACTION_START),
+            // «▶ Старт» відкриває застосунок і стартує звідти: там можна спитати «Увімкнути Bluetooth?».
+            val startPI = PendingIntent.getActivity(
+                ctx, 4, Intent(ctx, MainActivity::class.java).setAction(MainActivity.ACTION_START_FROM_SHADE)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
             val n = Notification.Builder(ctx, CH_STATUS)
@@ -213,7 +215,11 @@ class LoggerService : Service() {
             val addr = prefs.deviceAddress
             val adapter = getSystemService(BluetoothManager::class.java)?.adapter
             if (addr == null) { setStatus("Не вибрано адаптер"); sleepQuiet(10_000); continue }
-            if (adapter == null || !adapter.isEnabled) { setStatus("Bluetooth вимкнено"); sleepQuiet(10_000); continue }
+            if (adapter == null || !adapter.isEnabled) {
+                setStatus("Bluetooth вимкнено"); LoggerState.btOff = true; updateNotification(force = false)
+                sleepQuiet(10_000); continue
+            }
+            if (LoggerState.btOff) { LoggerState.btOff = false; updateNotification(force = false) }
 
             setStatus("Підключаюсь до адаптера…")
             val sock = try { connect(adapter.getRemoteDevice(addr)) } catch (e: Exception) { null }
@@ -281,6 +287,7 @@ class LoggerService : Service() {
             String.format(java.util.Locale.US, " · масштаб MAP %.2f, λ %.0f", Pids.mapScale, Pids.lambdaScale)
         acquireWake()
         if (prefs.gpsEnabled && LoggerState.gpsAllowed) {
+            TestGps.stop()
             gps = Gps(this, store).also { it.start() }
         }
         LoggerState.connected = true
@@ -372,12 +379,17 @@ class LoggerService : Service() {
 
     // ---------------- Сповіщення ----------------
 
-    private var lastNotifState: Boolean? = null
+    private var lastNotifState: Int? = null
 
     /** У шторці — лише стан зв'язку, кнопки «Проблема» і «Стоп». Колір: navy / помаранчевий. */
     private fun statusNotification(): Notification {
         val connected = LoggerState.connected
-        val openApp = PendingIntent.getActivity(
+        val btOff = !connected && LoggerState.btOff
+        val openApp = if (btOff) PendingIntent.getActivity(
+            this, 5, Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_ENABLE_BT)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        ) else PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
         val stopPI = PendingIntent.getService(
@@ -392,7 +404,11 @@ class LoggerService : Service() {
         return Notification.Builder(this, CH_STATUS)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(if (connected) "Зв'язок з OBD встановлено" else "Немає зв'язку з OBD")
-            .setContentText(if (connected) "Обмін даними йде" else "Очікую адаптер і запалювання")
+            .setContentText(when {
+                connected -> "Обмін даними йде"
+                btOff -> "Bluetooth вимкнено — натисніть, щоб увімкнути"
+                else -> "Очікую адаптер і запалювання"
+            })
             .setColor(StateColors.bg(connected))
             .setColorized(true)
             .setOngoing(true)
@@ -410,7 +426,7 @@ class LoggerService : Service() {
     /** Оновлює шторку лише коли змінився стан зв'язку. */
     private fun updateNotification(force: Boolean) {
         if (!running) return
-        val state = LoggerState.connected
+        val state = if (LoggerState.connected) 1 else if (LoggerState.btOff) 2 else 0
         if (state == lastNotifState) return
         lastNotifState = state
         try { nm.notify(NOTIF_ID, statusNotification()) } catch (_: Exception) {}

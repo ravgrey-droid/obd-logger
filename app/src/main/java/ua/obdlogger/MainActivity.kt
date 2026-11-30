@@ -40,6 +40,9 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQ_BT_ENABLE = 2
+        private const val REQ_BT_ONLY = 5
+        const val ACTION_START_FROM_SHADE = "ua.obdlogger.START_FROM_SHADE"
+        const val ACTION_ENABLE_BT = "ua.obdlogger.ENABLE_BT"
         private const val REQ_LOCATION = 3
         private const val REQ_BG_LOCATION = 4
         private const val MAP_URL = "https://github.com/ravgrey-droid/obd-logger/releases/download/speedmap/speedmap_%s.zip"
@@ -82,6 +85,27 @@ class MainActivity : Activity() {
         if (SpeedMap.data == null) SpeedMap.loadAsync(filesDir)
         buildUi()
         requestPerms()
+        handleAction(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleAction(intent)
+    }
+
+    /** Дії зі шторки: «▶ Старт» і «Bluetooth вимкнено — натисніть, щоб увімкнути». */
+    private fun handleAction(i: Intent?) {
+        when (i?.action) {
+            ACTION_START_FROM_SHADE -> { i.action = null; if (!LoggerState.running) toggle() }
+            ACTION_ENABLE_BT -> {
+                i.action = null
+                val bt = btAdapter()
+                if (hasBtPerm() && bt != null && !bt.isEnabled) {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), REQ_BT_ONLY)
+                }
+            }
+        }
     }
 
     override fun onResume() {
@@ -307,6 +331,9 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_BT_ONLY) {
+            if (resultCode == RESULT_OK) loadDevices() else toast("Без Bluetooth логер не підключиться")
+        }
         if (requestCode == REQ_BT_ENABLE) {
             if (resultCode == RESULT_OK) {
                 loadDevices()
