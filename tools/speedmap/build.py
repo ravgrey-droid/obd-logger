@@ -3,14 +3,16 @@
 OSM → компактний файл «дорога → обмеження швидкості» для OBD-логера.
 
 Використання:
-    build.py roads.osm.pbf places.osm.pbf OUT_DIR LABEL
+    build.py roads.osm.pbf places.osm.pbf OUT_DIR LABEL [cams.osm.pbf]
 
 roads.osm.pbf  — дороги (osmium tags-filter w/highway=...), з вузлами
 places.osm.pbf — населені пункти (place=city,town,village,hamlet), з вузлами
 
 Вихід (OUT_DIR):
     speedmap_<LABEL>.bin   — бінарний файл (формат нижче)
-    speedmap_<LABEL>.zip   — він же в zip (так його качатиме застосунок)
+    speedmap_<LABEL>.zip   — він же в zip (так його качатиме застосунок) + speedcams_<LABEL>.csv
+    speedcams_<LABEL>.csv  — камери контролю швидкості з OSM (highway=speed_camera):
+                             lat,lon,maxspeed,direction,name
     stats_<LABEL>.json     — статистика
     stats_<LABEL>.md       — те саме для підсумку GitHub Actions
 
@@ -220,8 +222,24 @@ class Places(osmium.SimpleHandler):
             self.points.append((t, n.tags.get("name", ""), n.location.lat, n.location.lon))
 
 
+class Cams(osmium.SimpleHandler):
+    def __init__(self):
+        super().__init__()
+        self.rows = []
+
+    def node(self, n):
+        if n.tags.get("highway") == "speed_camera" and n.location.valid():
+            self.rows.append((
+                round(n.location.lat, 6), round(n.location.lon, 6),
+                parse_speed(n.tags.get("maxspeed")) or "",
+                (n.tags.get("direction") or n.tags.get("camera:direction") or "").replace(",", " "),
+                (n.tags.get("name") or n.tags.get("ref") or "").replace(",", " "),
+            ))
+
+
 def main():
     roads_pbf, places_pbf, out_dir, label = sys.argv[1:5]
+    cams_pbf = sys.argv[5] if len(sys.argv) > 5 else None
     os.makedirs(out_dir, exist_ok=True)
 
     r = Roads()
@@ -250,8 +268,17 @@ def main():
     with open(binp, "wb") as f:
         f.write(out)
     zipp = os.path.join(out_dir, f"speedmap_{label}.zip")
+    cams = Cams()
+    if cams_pbf:
+        cams.apply_file(cams_pbf)
+    camp = os.path.join(out_dir, f"speedcams_{label}.csv")
+    with open(camp, "w") as f:
+        f.write("lat,lon,maxspeed,direction,name\n")
+        for r_ in cams.rows:
+            f.write(",".join(str(x) for x in r_) + "\n")
     with zipfile.ZipFile(zipp, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.write(binp, os.path.basename(binp))
+        z.write(camp, os.path.basename(camp))
 
     km = r.km
     st = {
@@ -270,6 +297,8 @@ def main():
         "bin_bytes": os.path.getsize(binp),
         "zip_bytes": os.path.getsize(zipp),
         "top_limits": dict(r.limits.most_common(12)),
+        "speed_cameras": len(cams.rows),
+        "speed_cameras_with_maxspeed": sum(1 for c in cams.rows if c[2] != ""),
     }
     with open(os.path.join(out_dir, f"stats_{label}.json"), "w") as f:
         json.dump(st, f, ensure_ascii=False, indent=1)
@@ -286,6 +315,7 @@ def main():
         f"| **Розмір .bin** | **{mb(st['bin_bytes'])}** |\n"
         f"| **Розмір .zip** | **{mb(st['zip_bytes'])}** |\n"
         f"| Найчастіші ліміти | {st['top_limits']} |\n"
+        f"| Камер швидкості (OSM) | {st['speed_cameras']} (з лімітом: {st['speed_cameras_with_maxspeed']}) |\n"
     )
     with open(os.path.join(out_dir, f"stats_{label}.md"), "w") as f:
         f.write(md)

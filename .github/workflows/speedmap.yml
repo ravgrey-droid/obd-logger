@@ -39,7 +39,8 @@ jobs:
           for R in dnipro_oblast ukraine; do
             osmium tags-filter $R.osm.pbf w/highway=$HW -o ${R}_roads.osm.pbf
             osmium tags-filter $R.osm.pbf place=city,town,village,hamlet -o ${R}_places.osm.pbf
-            python3 tools/speedmap/build.py ${R}_roads.osm.pbf ${R}_places.osm.pbf out $R
+            osmium tags-filter $R.osm.pbf n/highway=speed_camera -o ${R}_cams.osm.pbf
+            python3 tools/speedmap/build.py ${R}_roads.osm.pbf ${R}_places.osm.pbf out $R ${R}_cams.osm.pbf
           done
           ls -lh out
 
@@ -54,4 +55,5 @@ jobs:
           path: |
             out/*.zip
             out/*.json
+            out/*.csv
             dnp.geojson
