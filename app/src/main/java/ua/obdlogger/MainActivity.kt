@@ -221,10 +221,8 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         toggleBtn = button("Старт") { toggle() }
-        longHint(toggleBtn, "Старт / Стоп", Hints.H_START)
         topRow.addView(toggleBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         spinner = Spinner(this)
-        longHint(spinner, "Адаптер", Hints.H_ADAPTER)
         spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
                 if (pos < addresses.size) prefs.deviceAddress = addresses[pos]
@@ -241,7 +239,7 @@ class MainActivity : Activity() {
         root.addView(tiles.root)
         tiles.hints(this)
         root.addView(TextView(this).apply {
-            text = "Довге натискання на показник чи кнопку — пояснення"
+            text = "Довге натискання на показник — пояснення"
             textSize = 12f; setTextColor(0xFF888888.toInt())
             gravity = Gravity.CENTER
             setPadding(0, px(2), 0, px(4))
@@ -250,14 +248,12 @@ class MainActivity : Activity() {
         // 4. «ПРОБЛЕМА» і «Інфо» одним рядком з проміжком.
         val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actionRow.addView(button("⚠  ПРОБЛЕМА") { markProblem() }.apply {
-            longHint(this, "⚠ Проблема", Hints.H_PROBLEM)
             textSize = 22f
             setTypeface(typeface, Typeface.BOLD)
             rounded(this)
         }, LinearLayout.LayoutParams(0, px(64), 2.2f))
         actionRow.addView(View(this), LinearLayout.LayoutParams(px(32), 1))
         actionRow.addView(button("Інфо") { sensorsDialog() }.apply {
-            longHint(this, "Інфо (датчики)", Hints.H_SENSORS)
             textSize = 18f
             rounded(this)
         }, LinearLayout.LayoutParams(0, px(64), 1f))
@@ -265,7 +261,6 @@ class MainActivity : Activity() {
 
         // 5. Події — одна кнопка, колір: зелений / світло-червоний.
         eventsBtn = button("Події") { eventsDialog(onlyUndescribed = false, onDone = null) }.apply {
-            longHint(this, "Події", Hints.H_EVENTS)
             textSize = 16f
             setTextColor(0xFF000000.toInt())
         }
@@ -292,7 +287,7 @@ class MainActivity : Activity() {
         root.addView(resView)
 
         // 7. Експорт.
-        root.addView(button("Надіслати архів логів") { shareArchive() }.apply { longHint(this, "Надіслати архів логів", Hints.H_SHARE) })
+        root.addView(button("Надіслати архів логів") { shareArchive() })
 
         setContentView(vScroll(root))
     }
@@ -639,15 +634,52 @@ class MainActivity : Activity() {
     // ---------------- Датчики ----------------
 
     /** Модальне вікно з усіма поточними значеннями, оновлюється щосекунди. */
+    /** «Датчики»: кожен параметр окремим рядком — назва, значення і «i» з поясненням саме до нього. */
     private fun sensorsDialog() {
-        val tv = TextView(this).apply {
-            typeface = Typeface.MONOSPACE
-            textSize = 16f
-            setPadding(px(20), px(8), px(20), px(8))
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(16), px(4), px(12), px(8))
+        }
+        val head = TextView(this).apply { textSize = 14f; setTextColor(0xFF888888.toInt()); setPadding(px(4), 0, 0, px(6)) }
+        box.addView(head)
+        // Усі параметри (без повторів за колонкою) + бортмережа; значення — з останнього опитування.
+        val cols = (0 until Pids.N).distinctBy { Pids.colName(it) }
+        val valueViews = HashMap<Int, TextView>()
+        for (i in cols) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, px(3), 0, px(3))
+            }
+            row.addView(TextView(this).apply { text = Pids.label(i); textSize = 15f },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val vt = TextView(this).apply { textSize = 15f; typeface = Typeface.MONOSPACE; setPadding(px(8), 0, px(10), 0) }
+            valueViews[i] = vt
+            row.addView(vt)
+            val hint = Hints.sensor(Pids.colName(i))
+            row.addView(TextView(this).apply {
+                text = "i"; textSize = 15f; gravity = Gravity.CENTER
+                setTypeface(typeface, Typeface.BOLD_ITALIC)
+                setTextColor(0xFFFFFFFF.toInt())
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(if (hint != null) 0xFF1E88E5.toInt() else 0xFFBDBDBD.toInt())
+                }
+                isClickable = true
+                setOnClickListener { Hints.one(this@MainActivity, Pids.label(i), hint ?: "Пояснення ще немає.") }
+            }, LinearLayout.LayoutParams(px(30), px(30)))
+            box.addView(row)
         }
         fun fill() {
-            tv.text = LoggerState.live.ifEmpty {
-                if (LoggerState.running) "Немає даних: чекаю зв'язку з ЕБУ (запалювання)" else "Логер зупинено"
+            val v = LoggerState.values
+            head.text = when {
+                v != null -> "Оновлення щосекунди. «i» — пояснення до параметра."
+                LoggerState.running -> "Немає даних: чекаю зв'язку з ЕБУ (запалювання). «i» — пояснення."
+                else -> "Логер зупинено. «i» — пояснення до параметра."
+            }
+            for ((i, tv) in valueViews) {
+                val x = v?.getOrNull(i) ?: Double.NaN
+                tv.text = if (x.isNaN()) "—" else Pids.fmt(i, x)
             }
         }
         fill()
@@ -656,9 +688,8 @@ class MainActivity : Activity() {
         }
         val dlg = AlertDialog.Builder(this)
             .setTitle("Датчики")
-            .setView(vScroll(tv))
+            .setView(vScroll(box))
             .setPositiveButton("Закрити", null)
-            .setNeutralButton("ⓘ Пояснення") { _, _ -> Hints.show(this, "Датчики", Hints.SENSORS) }
             .create()
         dlg.setOnDismissListener { handler.removeCallbacks(updater) }
         dlg.show()
