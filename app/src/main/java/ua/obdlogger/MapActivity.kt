@@ -97,10 +97,10 @@ class MapActivity : Activity() {
         info = TextView(this).apply { textSize = 13f; setTextColor(0xFFFFFFFF.toInt()) }
         bottom.addView(info)
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
-            setMargins(px(12), 0, px(112), px(40))
+            setMargins(px(112), 0, px(92), px(40))
         })
 
-        // Праворуч унизу: «⚠» (проблема), над ним «◎» — повернутися до стеження.
+        // Унизу: ліворуч «⚠» (проблема), праворуч «◎» («де я»).
         root.addView(Button(this).apply {
             text = "⚠"; isAllCaps = false; textSize = 30f
             setTextColor(0xFFFFFFFF.toInt()); stateListAnimator = null
@@ -110,12 +110,12 @@ class MapActivity : Activity() {
                 Events.mark(this@MapActivity)
                 Toast.makeText(this@MapActivity, "⚠ Подію зафіксовано", Toast.LENGTH_SHORT).show()
             }
-        }, FrameLayout.LayoutParams(px(88), px(88), Gravity.BOTTOM or Gravity.END).apply {
-            setMargins(0, 0, px(14), px(30))
+        }, FrameLayout.LayoutParams(px(88), px(88), Gravity.BOTTOM or Gravity.START).apply {
+            setMargins(px(14), 0, 0, px(30))
         })
         recenter = circle("◎", 30f) { map.recenter() }
         root.addView(recenter, FrameLayout.LayoutParams(px(64), px(64), Gravity.BOTTOM or Gravity.END).apply {
-            setMargins(0, 0, px(26), px(134))
+            setMargins(0, 0, px(16), px(42))
         })
         // «◎» («де я») видно завжди; коли мапа не стежить за позицією — підсвічена блакитним.
         map.onFollowChanged = { f -> recenter.alpha = if (f) 0.75f else 1f; recenter.setTextColor(if (f) 0xFFFFFFFF.toInt() else 0xFF29B6F6.toInt()) }
@@ -238,7 +238,7 @@ class MapActivity : Activity() {
         // Рамка — підсвітка відносно ліміту.
         var bg = 0xFF000000.toInt()
         if (prefs.speedHighlight) {
-            val c = StateColors.overLimit(shown, lim)
+            val c = StateColors.overLimit(shown, lim, prefs.warnYellow, prefs.warnRed)
             if (c != 0) bg = c
         }
         root.setBackgroundColor(bg)

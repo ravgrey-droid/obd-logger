@@ -121,6 +121,42 @@ class MainActivity : Activity() {
         handler.removeCallbacks(tick)
     }
 
+    /** Межі підсвітки відносно ліміту: два перемикачі чисел 0…40 км/год. */
+    private fun warnDialog() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER
+            setPadding(px(16), px(12), px(16), px(4))
+        }
+        fun col(title: String, color: Int, value: Int): android.widget.NumberPicker {
+            val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_HORIZONTAL }
+            c.addView(TextView(this).apply {
+                text = title; textSize = 16f; setTextColor(color); gravity = android.view.Gravity.CENTER
+            })
+            val np = android.widget.NumberPicker(this).apply {
+                minValue = 0; maxValue = 40; this.value = value; wrapSelectorWheel = false
+                setFormatter { "+$it" }
+            }
+            c.addView(np)
+            box.addView(c, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            return np
+        }
+        val y = col("Жовтий", 0xFFF9A825.toInt(), prefs.warnYellow)
+        val r = col("Червоний", 0xFFE53935.toInt(), prefs.warnRed)
+        AlertDialog.Builder(this)
+            .setTitle("Межі підсвітки, км/год понад ліміт")
+            .setView(box)
+            .setPositiveButton("Зберегти") { _, _ ->
+                var yv = y.value; var rv = r.value
+                if (rv < yv) rv = yv
+                prefs.warnYellow = yv; prefs.warnRed = rv
+                toast("Жовтий від ліміт+$yv, червоний від ліміт+$rv (ліміт 50 → ${50 + yv} / ${50 + rv})")
+            }
+            .setNeutralButton("Типово 15 / 18") { _, _ -> prefs.warnYellow = 15; prefs.warnRed = 18; toast("Жовтий +15, червоний +18") }
+            .setNegativeButton("Скасувати", null)
+            .show()
+    }
+
     /** Прокрутка з завжди видимою смугою — щоб було видно, що вміст довший за екран. */
     private fun vScroll(v: View) = ScrollView(this).apply {
         isVerticalScrollBarEnabled = true
@@ -398,9 +434,10 @@ class MainActivity : Activity() {
                 if (prefs.speedHighlight) GREEN else GREY) {
                 prefs.speedHighlight = !prefs.speedHighlight
                 toast(if (prefs.speedHighlight)
-                    "Підсвітка увімкнена (повноекранна панель): до +10 світло-помаранчевий, +10…+20 помаранчевий, більш як +20 червоний"
+                    "Підсвітка увімкнена (повноекранна панель і мапа): жовтий від ліміт+${prefs.warnYellow}, червоний від ліміт+${prefs.warnRed}"
                 else "Підсвітка вимкнена")
             },
+            Triple("Межі підсвітки: жовтий +${prefs.warnYellow}, червоний +${prefs.warnRed} км/год\n(напр. ліміт 50 → ${50 + prefs.warnYellow} / ${50 + prefs.warnRed})", GREY) { warnDialog() },
         )
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

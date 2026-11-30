@@ -54,11 +54,11 @@ class DashboardActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
         }
-        battText = TextView(this).apply { textSize = 18f; setPadding(0, 0, px(8), 0) }
+        battText = TextView(this).apply { textSize = 18f; setPadding(0, 0, px(8), 0); isSingleLine = true; minEms = 3; gravity = Gravity.END }
         battIcon = BatteryIcon(this)
         batt.addView(battText)
         batt.addView(battIcon, LinearLayout.LayoutParams(px(36), px(18)))
-        right.addView(batt)
+        right.addView(batt, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         right.addView(TextView(this).apply {
             text = "✕"; textSize = 30f; gravity = Gravity.CENTER
             setTextColor(0xFFFFFFFF.toInt())
@@ -71,7 +71,7 @@ class DashboardActivity : Activity() {
             isClickable = true
             setOnClickListener { finish() }
         }, LinearLayout.LayoutParams(px(68), px(68)).apply { topMargin = px(10) })
-        top.addView(right, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
+        top.addView(right, android.widget.FrameLayout.LayoutParams(px(150), -2, Gravity.TOP or Gravity.END))
         root.addView(top, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
@@ -143,7 +143,7 @@ class DashboardActivity : Activity() {
         val lim = if (LoggerState.gpsOn) LoggerState.limit else 0
         if (prefs.speedHighlight && LoggerState.connected && v != null && lim > 0) {
             val sp = Fuel.speed(v)
-            val c = StateColors.overLimit(sp, lim)
+            val c = StateColors.overLimit(sp, lim, prefs.warnYellow, prefs.warnRed)
             if (c != 0) bg = c
         }
         root.setBackgroundColor(bg)
