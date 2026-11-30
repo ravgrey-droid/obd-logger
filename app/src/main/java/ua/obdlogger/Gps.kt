@@ -176,6 +176,7 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
         LoggerState.posLat = o.lat
         LoggerState.posLon = o.lon
         LoggerState.posHeading = o.heading
+        LoggerState.posT = now
         val rejected = o.raw != null && o.src != "gps"
         LoggerState.rawLat = if (rejected) o.raw!!.lat else Double.NaN
         LoggerState.rawLon = if (rejected) o.raw!!.lon else Double.NaN

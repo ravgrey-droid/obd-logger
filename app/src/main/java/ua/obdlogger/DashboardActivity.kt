@@ -24,6 +24,7 @@ class DashboardActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var battIcon: BatteryIcon
     private lateinit var battText: TextView
+    private lateinit var topSign: LimitSign
     private lateinit var prefs: Prefs
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
@@ -44,19 +45,38 @@ class DashboardActivity : Activity() {
             setPadding(px(12), px(12), px(12), px(12))
         }
 
-        // Угорі праворуч — заряд телефона: значок + відсоток.
-        val top = LinearLayout(this).apply {
+        // Угорі: ліворуч — знак ліміту; праворуч — заряд телефона, під ним «✕» (згорнути).
+        val top = android.widget.FrameLayout(this)
+        topSign = LimitSign(this)
+        top.addView(topSign, android.widget.FrameLayout.LayoutParams(px(96), px(96), Gravity.TOP or Gravity.START))
+        val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
+        val batt = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
         }
         battText = TextView(this).apply { textSize = 18f; setPadding(0, 0, px(8), 0) }
         battIcon = BatteryIcon(this)
-        top.addView(battText)
-        top.addView(battIcon, LinearLayout.LayoutParams(px(36), px(18)))
+        batt.addView(battText)
+        batt.addView(battIcon, LinearLayout.LayoutParams(px(36), px(18)))
+        right.addView(batt)
+        right.addView(TextView(this).apply {
+            text = "✕"; textSize = 30f; gravity = Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt())
+            contentDescription = "Згорнути"
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xFF5A5A5A.toInt())
+                setStroke(px(2), 0xFFBBBBBB.toInt())
+            }
+            isClickable = true
+            setOnClickListener { finish() }
+        }, LinearLayout.LayoutParams(px(68), px(68)).apply { topMargin = px(10) })
+        top.addView(right, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
         root.addView(top, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
         tiles = Tiles(this, big = true)
+        tiles.sign.visibility = View.GONE
         root.addView(tiles.root, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         val row = LinearLayout(this).apply {
@@ -66,7 +86,8 @@ class DashboardActivity : Activity() {
         }
         // «ПРОБЛЕМА» — заокруглена кнопка.
         row.addView(Button(this).apply {
-            text = "⚠  ПРОБЛЕМА"; isAllCaps = false; textSize = 24f
+            text = "⚠"; isAllCaps = false; textSize = 34f
+            contentDescription = "Проблема"
             setTypeface(typeface, Typeface.BOLD); minHeight = px(80)
             setTextColor(0xFFFFFFFF.toInt())
             stateListAnimator = null
@@ -91,20 +112,6 @@ class DashboardActivity : Activity() {
             }
             isClickable = true
             setOnClickListener { startActivity(android.content.Intent(this@DashboardActivity, MapActivity::class.java)) }
-        }, LinearLayout.LayoutParams(px(80), px(80)))
-        row.addView(View(this), LinearLayout.LayoutParams(px(16), 1))
-        // «Згорнути» — хрестик у кружечку.
-        row.addView(TextView(this).apply {
-            text = "✕"; textSize = 34f; gravity = Gravity.CENTER
-            setTextColor(0xFFFFFFFF.toInt())
-            contentDescription = "Згорнути"
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0xFF5A5A5A.toInt())
-                setStroke(px(2), 0xFFBBBBBB.toInt())
-            }
-            isClickable = true
-            setOnClickListener { finish() }
         }, LinearLayout.LayoutParams(px(80), px(80)))
         root.addView(row)
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
@@ -150,6 +157,8 @@ class DashboardActivity : Activity() {
         // На помаранчевих фонах — чорний текст, на чорному і червоному — білий.
         val fg = if (bg == 0xFFFF9800.toInt() || bg == 0xFFFFCC80.toInt()) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
         tiles.update(fg)
+        topSign.limit = lim
+        topSign.approx = LoggerState.posSrc != "gps"
 
         val bi = registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
         if (bi != null) {

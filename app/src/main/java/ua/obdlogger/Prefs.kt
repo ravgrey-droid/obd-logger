@@ -87,6 +87,8 @@ object LoggerState {
     @Volatile var posLat = Double.NaN
     @Volatile var posLon = Double.NaN
     @Volatile var posHeading = Double.NaN
+    /** Час, коли позицію оновлено (мс). */
+    @Volatile var posT = 0L
     @Volatile var rawLat = Double.NaN
     @Volatile var rawLon = Double.NaN
     /** Опис завантаженої карти лімітів, напр. «Дніпропетровська обл., 30.11.2026». */

@@ -69,6 +69,10 @@ class MapActivity : Activity() {
             setPadding(px(12), px(10), px(12), px(10))
             background = GradientDrawable().apply { setColor(0xCC000000.toInt()); cornerRadius = px(20).toFloat() }
         }
+        // «☰» — меню (поки що: легенда).
+        bar.addView(circle("☰", 24f) { menu() }.apply { contentDescription = "Меню" },
+            LinearLayout.LayoutParams(px(56), px(56)))
+        bar.addView(View(this), LinearLayout.LayoutParams(px(10), 1))
         sign = LimitSign(this)
         bar.addView(sign, LinearLayout.LayoutParams(px(64), px(64)))
         val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(12), 0, px(8), 0) }
@@ -78,16 +82,6 @@ class MapActivity : Activity() {
         cam = TextView(this).apply { textSize = 16f; setTextColor(0xFFFFFFFF.toInt()) }
         mid.addView(speed); mid.addView(cam)
         bar.addView(mid, LinearLayout.LayoutParams(0, -2, 1f))
-        bar.addView(Button(this).apply {
-            text = "⚠"; isAllCaps = false; textSize = 26f
-            setTextColor(0xFFFFFFFF.toInt()); stateListAnimator = null
-            contentDescription = "Проблема"
-            background = GradientDrawable().apply { cornerRadius = px(32).toFloat(); setColor(0xFF5A5A5A.toInt()) }
-            setOnClickListener {
-                Events.mark(this@MapActivity)
-                Toast.makeText(this@MapActivity, "⚠ Подію зафіксовано", Toast.LENGTH_SHORT).show()
-            }
-        }, LinearLayout.LayoutParams(px(96), px(64)))
         bar.addView(View(this), LinearLayout.LayoutParams(px(12), 1))
         bar.addView(circle("✕", 28f) { finish() }.apply { contentDescription = "До панелі" },
             LinearLayout.LayoutParams(px(64), px(64)))
@@ -101,27 +95,64 @@ class MapActivity : Activity() {
         }
         info = TextView(this).apply { textSize = 13f; setTextColor(0xFFFFFFFF.toInt()) }
         bottom.addView(info)
-        val legend = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for ((label, ci) in MapView.LEGEND) {
-            legend.addView(TextView(this).apply {
-                text = "▬ $label  "; textSize = 11f; setTextColor(MapView.legendColor(ci))
-            })
-        }
-        bottom.addView(android.widget.HorizontalScrollView(this).apply { addView(legend) })
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
-            setMargins(px(12), 0, px(84), px(40))
+            setMargins(px(12), 0, px(112), px(40))
         })
 
-        // «◎» — повернутися до стеження за позицією.
+        // Праворуч унизу: «⚠» (проблема), над ним «◎» — повернутися до стеження.
+        root.addView(Button(this).apply {
+            text = "⚠"; isAllCaps = false; textSize = 30f
+            setTextColor(0xFFFFFFFF.toInt()); stateListAnimator = null
+            contentDescription = "Проблема"
+            background = GradientDrawable().apply { cornerRadius = px(44).toFloat(); setColor(0xFF5A5A5A.toInt()) }
+            setOnClickListener {
+                Events.mark(this@MapActivity)
+                Toast.makeText(this@MapActivity, "⚠ Подію зафіксовано", Toast.LENGTH_SHORT).show()
+            }
+        }, FrameLayout.LayoutParams(px(88), px(88), Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(0, 0, px(14), px(30))
+        })
         recenter = circle("◎", 30f) { map.follow = true }
         recenter.visibility = View.GONE
         root.addView(recenter, FrameLayout.LayoutParams(px(64), px(64), Gravity.BOTTOM or Gravity.END).apply {
-            setMargins(0, 0, px(12), px(40))
+            setMargins(0, 0, px(26), px(134))
         })
         map.onFollowChanged = { f -> recenter.visibility = if (f) View.GONE else View.VISIBLE }
 
         setContentView(root)
         hideSystemBars()
+    }
+
+    /** Меню «☰». */
+    private fun menu() {
+        android.app.AlertDialog.Builder(this)
+            .setItems(arrayOf("Легенда")) { _, which -> if (which == 0) legend() }
+            .show()
+    }
+
+    private fun legend() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(px(24), px(12), px(24), px(12))
+            setBackgroundColor(0xFF101418.toInt())
+        }
+        fun row(color: Int, sym: String, label: String) = box.addView(TextView(this).apply {
+            text = "$sym  $label"; textSize = 16f; setPadding(0, px(4), 0, px(4))
+            setTextColor(color)
+        })
+        for ((label, ci) in MapView.LEGEND) {
+            val l = if (ci == 0) "ліміту на карті немає — діє правило ПДР (місто 50 / поза 90)" else "ліміт $label км/год"
+            row(MapView.legendColor(ci), "▬▬", l)
+        }
+        row(0xFF29B6F6.toInt(), "▬▬", "пройдений шлях (GPS)")
+        row(0xFF9E9E9E.toInt(), "▬▬", "пройдений шлях (розрахунок без GPS)")
+        row(0xFFD32F2F.toInt(), "◉", "камера")
+        row(0xFF757575.toInt(), "▲", "ваша позиція; сіра — без GPS (коло — похибка)")
+        row(0xFFFF5252.toInt(), "✕", "відкинутий GPS (схоже на підміну)")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Легенда")
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Закрити", null)
+            .show()
     }
 
     private fun hideSystemBars() {

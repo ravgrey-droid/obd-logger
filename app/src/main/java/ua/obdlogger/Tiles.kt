@@ -22,7 +22,8 @@ class Tiles(private val ctx: Context, private val big: Boolean) {
     private val rpm: TextView
     private val fuel: TextView
     private val fuelLabel: TextView
-    private val sign: LimitSign
+    /** Знак ліміту в плитці швидкості (у повноекранній панелі ховається — там свій угорі). */
+    val sign: LimitSign
     private val cam: TextView
 
     init {

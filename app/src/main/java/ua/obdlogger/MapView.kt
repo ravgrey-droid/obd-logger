@@ -45,6 +45,48 @@ class MapView(ctx: Context) : View(ctx) {
     var onFollowChanged: ((Boolean) -> Unit)? = null
     private var cLat = Double.NaN; private var cLon = Double.NaN
 
+    // Плавний рух: між оновленнями (раз на секунду) позиція прогнозується за швидкістю і курсом,
+    // а показана позиція м'яко підтягується до прогнозу (без ривків при новій точці).
+    private var sLat = Double.NaN; private var sLon = Double.NaN; private var sHead = Double.NaN
+    private var lastHead = Double.NaN
+    private var lastFrame = 0L
+    private var lastPosT = 0L
+
+    private fun smooth() {
+        val now = System.currentTimeMillis()
+        val dtF = if (lastFrame == 0L) 1.0 else ((now - lastFrame) / 1000.0).coerceIn(0.0, 1.0)
+        lastFrame = now
+        val pLat = LoggerState.posLat; val pLon = LoggerState.posLon
+        if (pLat.isNaN()) { sLat = Double.NaN; sLon = Double.NaN; return }
+        val h = LoggerState.posHeading
+        if (!h.isNaN()) lastHead = h
+        // Швидкість: OBD (якщо є зв'язок), інакше GPS.
+        val v = LoggerState.values?.takeIf { LoggerState.connected }?.let { Fuel.speed(it) }
+            ?.takeIf { !it.isNaN() } ?: LoggerState.gpsSpeed
+        var tLat = pLat; var tLon = pLon
+        if (!v.isNaN() && v > 2 && !lastHead.isNaN()) {
+            val dt = ((now - LoggerState.posT) / 1000.0).coerceIn(0.0, 1.5)
+            val m = v / 3.6 * dt
+            val r = Math.toRadians(lastHead)
+            tLat += m * cos(r) / 110540.0
+            tLon += m * kotlin.math.sin(r) / (111320.0 * cos(Math.toRadians(pLat)))
+        }
+        val k = 1 - kotlin.math.exp(-dtF / 0.35)
+        if (sLat.isNaN() || Nav.dist(sLat, sLon, tLat, tLon) > 300) { sLat = tLat; sLon = tLon }
+        else { sLat += (tLat - sLat) * k; sLon += (tLon - sLon) * k }
+        if (!lastHead.isNaN()) {
+            sHead = if (sHead.isNaN()) lastHead
+            else (sHead + Nav.signedDiff(sHead, lastHead) * (1 - kotlin.math.exp(-dtF / 0.4)) + 360) % 360
+        }
+        lastPosT = LoggerState.posT
+    }
+
+    private val anim = object : Runnable {
+        override fun run() { invalidate(); if (isAttachedToWindow) postDelayed(this, 50) }
+    }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); post(anim) }
+    override fun onDetachedFromWindow() { removeCallbacks(anim); super.onDetachedFromWindow() }
+
     private val road = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; style = Paint.Style.STROKE }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -95,7 +137,7 @@ class MapView(ctx: Context) : View(ctx) {
                 if (dragging) {
                     if (follow) {
                         // Перехід у вільний огляд: північ угорі, центр там, де була позиція.
-                        cLat = LoggerState.posLat; cLon = LoggerState.posLon
+                        cLat = sLat; cLon = sLon
                         if (cLat.isNaN()) return true
                         follow = false
                     }
@@ -111,8 +153,9 @@ class MapView(ctx: Context) : View(ctx) {
 
     override fun onDraw(c: Canvas) {
         c.drawColor(0xFF101418.toInt())
-        val pLat = LoggerState.posLat; val pLon = LoggerState.posLon
-        val pHead = LoggerState.posHeading
+        smooth()
+        val pLat = sLat; val pLon = sLon
+        val pHead = sHead
         val w = width.toFloat(); val h = height.toFloat()
         val cx: Float; val cy: Float
         val rot: Float
