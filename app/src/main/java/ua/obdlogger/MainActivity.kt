@@ -37,7 +37,6 @@ class MainActivity : Activity() {
     private lateinit var rpmTile: TextView
     private lateinit var fuelTile: TextView
     private lateinit var fuelLabel: TextView
-    private lateinit var liveView: TextView
     private lateinit var eventsBox: LinearLayout
     private var shownEventsVersion = -1
     private val tileBoxes = ArrayList<LinearLayout>()
@@ -120,11 +119,19 @@ class MainActivity : Activity() {
         root.addView(tiles, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         // Кнопка «Проблема»: фіксує момент, описати можна нижче.
-        root.addView(button("⚠  ПРОБЛЕМА") { markProblem() }.apply {
+        // «ПРОБЛЕМА» і «Інфо» одним рядком, з проміжком, щоб не натиснути випадково.
+        val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actionRow.addView(button("⚠  ПРОБЛЕМА") { markProblem() }.apply {
             textSize = 22f
             setTypeface(typeface, Typeface.BOLD)
             minHeight = px(64)
-        })
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2.2f))
+        actionRow.addView(View(this), LinearLayout.LayoutParams(px(32), 1))
+        actionRow.addView(button("Інфо") { sensorsDialog() }.apply {
+            textSize = 18f
+            minHeight = px(64)
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(actionRow)
         root.addView(TextView(this).apply {
             text = "Події (натисніть, щоб описати)"
             textSize = 15f
@@ -143,8 +150,6 @@ class MainActivity : Activity() {
         infoView = TextView(this).apply { textSize = 14f; setPadding(0, px(4), 0, px(8)); visibility = View.GONE }
         root.addView(infoView)
 
-        liveView = TextView(this).apply { typeface = Typeface.MONOSPACE; textSize = 18f }
-        root.addView(liveView)
 
         root.addView(button("Надіслати архів логів") { shareArchive() })
 
@@ -190,7 +195,6 @@ class MainActivity : Activity() {
             if (LoggerState.supportedHex.isNotEmpty()) append("\nPID від ЕБУ: ").append(LoggerState.supportedHex)
             LoggerState.chunkName?.let { append("\nПоточний файл: ").append(it) }
         }
-        liveView.text = LoggerState.live
 
         // Колір плиток: немає зв'язку — помаранчевий/чорний, зв'язок — navy/білий.
         val connected = LoggerState.connected
@@ -304,6 +308,32 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Закрити", null)
             .show()
+    }
+
+    /** Модальне вікно з усіма поточними значеннями датчиків, оновлюється щосекунди. */
+    private fun sensorsDialog() {
+        val tv = TextView(this).apply {
+            typeface = Typeface.MONOSPACE
+            textSize = 16f
+            setPadding(px(20), px(8), px(20), px(8))
+        }
+        fun fill() {
+            tv.text = LoggerState.live.ifEmpty {
+                if (LoggerState.running) "Немає даних: чекаю зв'язку з ЕБУ (запалювання)" else "Логер зупинено"
+            }
+        }
+        fill()
+        val updater = object : Runnable {
+            override fun run() { fill(); handler.postDelayed(this, 1000) }
+        }
+        val dlg = android.app.AlertDialog.Builder(this)
+            .setTitle("Датчики")
+            .setView(ScrollView(this).apply { addView(tv) })
+            .setPositiveButton("Закрити", null)
+            .create()
+        dlg.setOnDismissListener { handler.removeCallbacks(updater) }
+        dlg.show()
+        handler.postDelayed(updater, 1000)
     }
 
     private fun markProblem() {
