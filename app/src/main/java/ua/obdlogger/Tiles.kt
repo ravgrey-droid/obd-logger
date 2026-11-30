@@ -91,9 +91,12 @@ class Tiles(private val ctx: Context, private val big: Boolean) {
      * Повноекранний: без зв'язку — помаранчевий; зі зв'язком — без фону, текст fg (білий за замовчуванням).
      */
     /** Довге натискання на показник — його пояснення. */
-    fun hints(a: android.app.Activity) {
-        fun on(v: android.view.View, title: String, text: String) =
+    fun hints(a: android.app.Activity, onClick: () -> Unit) {
+        // Плитки з довгим натисканням перехоплюють дотики — звичайне натискання теж вішаємо на них.
+        fun on(v: android.view.View, title: String, text: String) {
             v.setOnLongClickListener { Hints.one(a, title, text); true }
+            v.setOnClickListener { onClick() }
+        }
         if (boxes.size >= 3) {
             on(boxes[0], "Швидкість, км/год", Hints.H_SPEED)
             on(boxes[1], "Оберти, об/хв", Hints.H_RPM)

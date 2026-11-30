@@ -235,9 +235,10 @@ class MainActivity : Activity() {
         // 3. Приладова панель: натискання — повноекранний режим.
         tiles = Tiles(this, big = false)
         tiles.root.setPadding(0, px(8), 0, px(8))
-        tiles.root.setOnClickListener { startActivity(Intent(this, DashboardActivity::class.java)) }
+        val openDash = { startActivity(Intent(this, DashboardActivity::class.java)) }
+        tiles.root.setOnClickListener { openDash() }
         root.addView(tiles.root)
-        tiles.hints(this)
+        tiles.hints(this) { openDash() }
         root.addView(TextView(this).apply {
             text = "Довге натискання на показник — пояснення"
             textSize = 12f; setTextColor(0xFF888888.toInt())
