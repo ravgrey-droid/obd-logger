@@ -3,9 +3,12 @@ package ua.obdlogger
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
@@ -13,37 +16,45 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.Gravity
+import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
-/** Примітивний екран: адаптер, старт/стоп, статус, поточні значення, надіслати лог. */
+/** Головний екран. */
 class MainActivity : Activity() {
+
+    companion object {
+        private const val REQ_BT_ENABLE = 2
+        private const val GREEN = 0xFFA5D6A7.toInt()     // усі події описані
+        private const val LIGHT_RED = 0xFFEF9A9A.toInt() // є неописані
+    }
 
     private lateinit var prefs: Prefs
     private lateinit var store: LogStore
     private lateinit var statusView: TextView
+    private lateinit var toggleBtn: Button
+    private lateinit var spinner: Spinner
+    private lateinit var tiles: Tiles
+    private lateinit var eventsBtn: Button
     private lateinit var infoBtn: Button
     private lateinit var infoView: TextView
     private var infoShown = false
-    private lateinit var speedTile: TextView
-    private lateinit var rpmTile: TextView
-    private lateinit var fuelTile: TextView
-    private lateinit var fuelLabel: TextView
-    private lateinit var eventsBox: LinearLayout
     private var shownEventsVersion = -1
-    private val tileBoxes = ArrayList<LinearLayout>()
-    private val tileTexts = ArrayList<TextView>()
-    private var shownConnected: Boolean? = null
-    private lateinit var toggleBtn: Button
-    private lateinit var spinner: Spinner
     private var addresses: List<String> = emptyList()
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
@@ -52,6 +63,7 @@ class MainActivity : Activity() {
             handler.postDelayed(this, 1000)
         }
     }
+    private val tf = SimpleDateFormat("dd.MM HH:mm:ss", Locale.US)
 
     private fun px(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -66,6 +78,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         loadDevices()
+        shownEventsVersion = -1
         handler.post(tick)
     }
 
@@ -83,18 +96,17 @@ class MainActivity : Activity() {
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(px(16), px(16), px(16), px(32))
-        }
-        root.setOnApplyWindowInsetsListener { v, insets ->
-            @Suppress("DEPRECATION")
-            v.setPadding(px(16), px(16) + insets.systemWindowInsetTop, px(16), px(32) + insets.systemWindowInsetBottom)
-            insets
+            setPadding(px(16), px(8), px(16), px(32))
         }
 
-        // Верхній рядок: Старт/Стоп + адаптер (стан Bluetooth), під ним — рядок стану.
+        // 1. Рядок стану.
+        statusView = TextView(this).apply { textSize = 14f; setPadding(0, 0, 0, px(4)) }
+        root.addView(statusView)
+
+        // 2. Старт/Стоп + адаптер (стан Bluetooth).
         val topRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
         }
         toggleBtn = button("Старт") { toggle() }
         topRow.addView(toggleBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -108,18 +120,13 @@ class MainActivity : Activity() {
         topRow.addView(spinner, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(topRow)
 
-        statusView = TextView(this).apply { textSize = 14f; setPadding(0, px(2), 0, px(10)) }
-        root.addView(statusView)
+        // 3. Приладова панель: натискання — повноекранний режим.
+        tiles = Tiles(this, big = false)
+        tiles.root.setPadding(0, px(8), 0, px(8))
+        tiles.root.setOnClickListener { startActivity(Intent(this, DashboardActivity::class.java)) }
+        root.addView(tiles.root)
 
-        // Три плитки: швидкість, оберти, миттєва витрата.
-        val tiles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        speedTile = tile(tiles, "км/год").first
-        rpmTile = tile(tiles, "об/хв").first
-        tile(tiles, "л/год").also { fuelTile = it.first; fuelLabel = it.second }
-        root.addView(tiles, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-
-        // Кнопка «Проблема»: фіксує момент, описати можна нижче.
-        // «ПРОБЛЕМА» і «Інфо» одним рядком, з проміжком, щоб не натиснути випадково.
+        // 4. «ПРОБЛЕМА» і «Інфо» одним рядком з проміжком.
         val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actionRow.addView(button("⚠  ПРОБЛЕМА") { markProblem() }.apply {
             textSize = 22f
@@ -132,15 +139,15 @@ class MainActivity : Activity() {
             minHeight = px(64)
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(actionRow)
-        root.addView(TextView(this).apply {
-            text = "Події (натисніть, щоб описати)"
-            textSize = 15f
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, px(8), 0, px(4))
-        })
-        eventsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(eventsBox)
 
+        // 5. Події — одна кнопка, колір: зелений / світло-червоний.
+        eventsBtn = button("Події") { eventsDialog(onlyUndescribed = false, onDone = null) }.apply {
+            textSize = 16f
+            setTextColor(0xFF000000.toInt())
+        }
+        root.addView(eventsBtn)
+
+        // 6. Інформація про обмін (розгортається).
         infoBtn = button("Інформація про обмін ▸") {
             infoShown = !infoShown
             infoView.visibility = if (infoShown) View.VISIBLE else View.GONE
@@ -150,42 +157,15 @@ class MainActivity : Activity() {
         infoView = TextView(this).apply { textSize = 14f; setPadding(0, px(4), 0, px(8)); visibility = View.GONE }
         root.addView(infoView)
 
-
+        // 7. Експорт.
         root.addView(button("Надіслати архів логів") { shareArchive() })
 
         setContentView(ScrollView(this).apply { addView(root) })
     }
 
-    /** Плитка: велике число + підпис. Повертає (число, підпис). */
-    private fun tile(parent: LinearLayout, label: String): Pair<TextView, TextView> {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = android.view.Gravity.CENTER
-            setPadding(px(4), px(10), px(4), px(10))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = px(12).toFloat()
-                setColor(0x22888888)
-            }
-        }
-        val value = TextView(this).apply {
-            text = "—"; textSize = 30f; setTypeface(typeface, Typeface.BOLD)
-            gravity = android.view.Gravity.CENTER
-        }
-        val lbl = TextView(this).apply { text = label; textSize = 13f; gravity = android.view.Gravity.CENTER }
-        box.addView(value); box.addView(lbl)
-        tileBoxes.add(box); tileTexts.add(value); tileTexts.add(lbl)
-        val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-            setMargins(px(4), 0, px(4), px(12))
-        }
-        parent.addView(box, lp)
-        return value to lbl
-    }
-
     private fun refresh() {
         toggleBtn.text = if (LoggerState.running) "Стоп" else "Старт"
-        statusView.text = buildString {
-            append(if (LoggerState.running) "● " else "○ ").append(LoggerState.status)
-        }
+        statusView.text = (if (LoggerState.running) "● " else "○ ") + LoggerState.status
         infoView.text = buildString {
             append("Частота опитування: ")
             append(if (LoggerState.hz > 0) String.format(Locale.US, "%.1f Гц", LoggerState.hz) else "—")
@@ -195,39 +175,14 @@ class MainActivity : Activity() {
             if (LoggerState.supportedHex.isNotEmpty()) append("\nPID від ЕБУ: ").append(LoggerState.supportedHex)
             LoggerState.chunkName?.let { append("\nПоточний файл: ").append(it) }
         }
-
-        // Колір плиток: немає зв'язку — помаранчевий/чорний, зв'язок — navy/білий.
-        val connected = LoggerState.connected
-        if (connected != shownConnected) {
-            shownConnected = connected
-            for (b in tileBoxes) (b.background as android.graphics.drawable.GradientDrawable).setColor(StateColors.bg(connected))
-            for (t in tileTexts) t.setTextColor(StateColors.fg(connected))
-        }
+        tiles.update()
         if (shownEventsVersion != LoggerState.filesVersion) {
             shownEventsVersion = LoggerState.filesVersion
-            refreshEvents()
-        }
-
-        val v = LoggerState.values
-        if (v == null) {
-            speedTile.text = "—"; rpmTile.text = "—"; fuelTile.text = "—"; fuelLabel.text = "л/год"
-        } else {
-            val sp = Fuel.speed(v)
-            val rpm = Fuel.rpm(v)
-            speedTile.text = if (sp.isNaN()) "—" else String.format(Locale.US, "%.0f", sp)
-            rpmTile.text = if (rpm.isNaN()) "—" else String.format(Locale.US, "%.0f", rpm)
-            val lph = Fuel.litersPerHour(v)
-            if (lph == null) {
-                fuelTile.text = "—"; fuelLabel.text = "л/год"
-            } else if (!sp.isNaN() && sp >= 5) {
-                fuelTile.text = String.format(Locale.US, "%.1f", lph * 100.0 / sp)
-                fuelLabel.text = "л/100 км ≈"
-            } else {
-                fuelTile.text = String.format(Locale.US, "%.1f", lph)
-                fuelLabel.text = "л/год ≈"
-            }
+            refreshEventsButton()
         }
     }
+
+    // ---------------- Bluetooth і старт ----------------
 
     private fun hasBtPerm() = checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
@@ -242,6 +197,8 @@ class MainActivity : Activity() {
         loadDevices()
     }
 
+    private fun btAdapter(): BluetoothAdapter? = getSystemService(BluetoothManager::class.java)?.adapter
+
     @SuppressLint("MissingPermission")
     private fun loadDevices() {
         if (!hasBtPerm()) {
@@ -249,16 +206,14 @@ class MainActivity : Activity() {
             spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Немає дозволу Bluetooth"))
             return
         }
-        val btAdapter = getSystemService(BluetoothManager::class.java)?.adapter
-        if (btAdapter == null || !btAdapter.isEnabled) {
-            // Коли Bluetooth вимкнено, Android не віддає список спарених — не скидаємо вибір.
+        val bt = btAdapter()
+        if (bt == null || !bt.isEnabled) {
+            // Коли Bluetooth вимкнено, Android не віддає список спарених — вибір не скидаємо.
             addresses = emptyList()
             spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Bluetooth вимкнено"))
             return
         }
-        val bonded = try {
-            btAdapter.bondedDevices?.toList() ?: emptyList()
-        } catch (_: SecurityException) { emptyList() }
+        val bonded = try { bt.bondedDevices?.toList() ?: emptyList() } catch (_: SecurityException) { emptyList() }
         val obdLike = Regex("OBD|ELM|V-?LINK|VGATE|ICAR|KONNWEI|SCAN", RegexOption.IGNORE_CASE)
         val sorted = bonded.sortedBy { if (obdLike.containsMatchIn(it.name ?: "")) 0 else 1 }
         addresses = sorted.map { it.address }
@@ -277,28 +232,54 @@ class MainActivity : Activity() {
             return
         }
         if (!hasBtPerm()) { requestPerms(); toast("Потрібен дозвіл «Пристрої поблизу»"); return }
-        if (prefs.deviceAddress == null) { toast("Спершу спарте адаптер"); return }
+        val bt = btAdapter()
+        if (bt == null) { toast("На телефоні немає Bluetooth"); return }
+        if (!bt.isEnabled) {
+            // Системний запит «Увімкнути Bluetooth? Так / Ні».
+            @Suppress("DEPRECATION")
+            startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), REQ_BT_ENABLE)
+            return
+        }
+        startLogger()
+    }
+
+    private fun startLogger() {
+        if (prefs.deviceAddress == null) { toast("Спершу спарте адаптер (коліщатко → Bluetooth)"); return }
         prefs.enabled = true
         LoggerService.start(this)
     }
 
-    // ---------------- Налаштування (коліщатко в заголовку) ----------------
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_BT_ENABLE) {
+            if (resultCode == RESULT_OK) {
+                loadDevices()
+                startLogger()
+            } else {
+                toast("Без Bluetooth логер не запуститься")
+            }
+        }
+    }
 
-    override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
+    // ---------------- Налаштування (коліщатко) ----------------
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menu.add(0, 1, 0, "Налаштування")
             .setIcon(R.drawable.ic_settings)
-            .setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+            .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         return true
     }
 
-    override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean {
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
         if (item.itemId == 1) { settingsDialog(); return true }
         return super.onOptionsItemSelected(item)
     }
 
     private fun settingsDialog() {
         val items = arrayOf("Bluetooth (спарити адаптер)", "Дозволити роботу у фоні")
-        android.app.AlertDialog.Builder(this)
+        AlertDialog.Builder(this)
             .setTitle("Налаштування")
             .setItems(items) { _, which ->
                 when (which) {
@@ -310,7 +291,9 @@ class MainActivity : Activity() {
             .show()
     }
 
-    /** Модальне вікно з усіма поточними значеннями датчиків, оновлюється щосекунди. */
+    // ---------------- Датчики ----------------
+
+    /** Модальне вікно з усіма поточними значеннями, оновлюється щосекунди. */
     private fun sensorsDialog() {
         val tv = TextView(this).apply {
             typeface = Typeface.MONOSPACE
@@ -326,7 +309,7 @@ class MainActivity : Activity() {
         val updater = object : Runnable {
             override fun run() { fill(); handler.postDelayed(this, 1000) }
         }
-        val dlg = android.app.AlertDialog.Builder(this)
+        val dlg = AlertDialog.Builder(this)
             .setTitle("Датчики")
             .setView(ScrollView(this).apply { addView(tv) })
             .setPositiveButton("Закрити", null)
@@ -336,45 +319,84 @@ class MainActivity : Activity() {
         handler.postDelayed(updater, 1000)
     }
 
+    // ---------------- Події ----------------
+
     private fun markProblem() {
         Events.mark(this)
         toast("⚠ Подію зафіксовано — опишіть її, коли буде зручно")
     }
 
-    /** Останні 15 подій, найновіші зверху. */
-    private fun refreshEvents() {
-        eventsBox.removeAllViews()
-        val list = Events.load(this).sortedByDescending { it.t }.take(15)
-        if (list.isEmpty()) {
-            eventsBox.addView(TextView(this).apply { text = "Поки що немає"; textSize = 14f })
-            return
+    private fun refreshEventsButton() {
+        val list = Events.load(this)
+        val undescribed = list.count { !it.described }
+        eventsBtn.text = when {
+            list.isEmpty() -> "Події: немає"
+            undescribed > 0 -> "Події: $undescribed не описано (усього ${list.size})"
+            else -> "Події: усі описані (${list.size})"
         }
-        val tf = java.text.SimpleDateFormat("dd.MM HH:mm:ss", Locale.US)
-        for (e in list) {
-            val desc = if (!e.described) "❗ не описано" else buildString {
-                append(e.problem.ifEmpty { Events.OTHER })
-                if (e.timing.isNotEmpty()) append(" · ").append(e.timing.lowercase())
-                if (e.note.isNotEmpty()) append(" · ").append(e.note)
-            }
-            eventsBox.addView(button("${tf.format(java.util.Date(e.t))} — $desc") { describeDialog(e) }.apply {
-                gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
-                textSize = 14f
+        eventsBtn.backgroundTintList = ColorStateList.valueOf(if (undescribed > 0) LIGHT_RED else GREEN)
+    }
+
+    private fun eventLine(e: ProblemEvent): String {
+        val desc = if (!e.described) "❗ не описано" else buildString {
+            append(e.problem.ifEmpty { Events.OTHER })
+            if (e.timing.isNotEmpty()) append(" · ").append(e.timing.lowercase())
+            if (e.note.isNotEmpty()) append(" · ").append(e.note)
+        }
+        return "${tf.format(Date(e.t))} — $desc"
+    }
+
+    /**
+     * Модальне вікно зі списком подій. Натискання на подію — опис.
+     * onlyUndescribed + onDone: режим «спершу опишіть» перед експортом —
+     * коли неописаних не лишилось, викликається onDone.
+     */
+    private fun eventsDialog(onlyUndescribed: Boolean, onDone: (() -> Unit)?) {
+        val all = Events.load(this).sortedByDescending { it.t }
+        val list = if (onlyUndescribed) all.filter { !it.described } else all.take(30)
+        if (onlyUndescribed && list.isEmpty()) { onDone?.invoke(); return }
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(12), px(8), px(12), px(8))
+        }
+        if (onlyUndescribed) {
+            box.addView(TextView(this).apply {
+                text = "Перед експортом опишіть усі події."
+                setPadding(px(8), 0, px(8), px(8))
             })
         }
+        if (list.isEmpty()) box.addView(TextView(this).apply { text = "Поки що немає"; setPadding(px(8), 0, 0, 0) })
+
+        val dlg = AlertDialog.Builder(this)
+            .setTitle(if (onlyUndescribed) "Опишіть події" else "Події")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setNegativeButton(if (onlyUndescribed) "Скасувати експорт" else "Закрити", null)
+            .create()
+        for (e in list) {
+            box.addView(button(eventLine(e)) {
+                dlg.dismiss()
+                describeDialog(e) { eventsDialog(onlyUndescribed, onDone) }
+            }.apply {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                textSize = 14f
+                backgroundTintList = ColorStateList.valueOf(if (e.described) GREEN else LIGHT_RED)
+                setTextColor(0xFF000000.toInt())
+            })
+        }
+        dlg.show()
     }
 
     /** Опис події: 3 стандартні проблеми + «Інше», коли натиснули (під час / після), коментар. */
-    private fun describeDialog(e: ProblemEvent) {
+    private fun describeDialog(e: ProblemEvent, after: () -> Unit) {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(20), px(8), px(20), px(8))
         }
         box.addView(TextView(this).apply { text = "Що сталося?"; setTypeface(typeface, Typeface.BOLD) })
-        val rgP = android.widget.RadioGroup(this)
+        val rgP = RadioGroup(this)
         val options = Events.PROBLEMS + Events.OTHER
-        options.forEachIndexed { i, p ->
-            rgP.addView(android.widget.RadioButton(this).apply { id = 100 + i; text = p })
-        }
+        options.forEachIndexed { i, p -> rgP.addView(RadioButton(this).apply { id = 100 + i; text = p }) }
         val pi = options.indexOf(e.problem)
         if (pi >= 0) rgP.check(100 + pi)
         box.addView(rgP)
@@ -382,42 +404,45 @@ class MainActivity : Activity() {
         box.addView(TextView(this).apply {
             text = "Коли натиснули кнопку?"; setTypeface(typeface, Typeface.BOLD); setPadding(0, px(8), 0, 0)
         })
-        val rgT = android.widget.RadioGroup(this)
-        Events.TIMINGS.forEachIndexed { i, t ->
-            rgT.addView(android.widget.RadioButton(this).apply { id = 200 + i; text = t })
-        }
+        val rgT = RadioGroup(this)
+        Events.TIMINGS.forEachIndexed { i, t -> rgT.addView(RadioButton(this).apply { id = 200 + i; text = t }) }
         rgT.check(200 + Events.TIMINGS.indexOf(e.timing).coerceAtLeast(0))
         box.addView(rgT)
 
-        val note = android.widget.EditText(this).apply {
-            hint = "Коментар (необов'язково)"
-            setText(e.note)
-        }
+        val note = EditText(this).apply { hint = "Коментар (необов'язково)"; setText(e.note) }
         box.addView(note)
 
-        val tf = java.text.SimpleDateFormat("dd.MM HH:mm:ss", Locale.US)
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Подія ${tf.format(java.util.Date(e.t))}")
+        AlertDialog.Builder(this)
+            .setTitle("Подія ${tf.format(Date(e.t))}")
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("Зберегти") { _, _ ->
-                val p = rgP.checkedRadioButtonId - 100
-                val t = rgT.checkedRadioButtonId - 200
-                e.problem = options.getOrNull(p) ?: ""
-                e.timing = Events.TIMINGS.getOrNull(t) ?: ""
+                e.problem = options.getOrNull(rgP.checkedRadioButtonId - 100) ?: ""
+                e.timing = Events.TIMINGS.getOrNull(rgT.checkedRadioButtonId - 200) ?: ""
                 e.note = note.text.toString().trim()
-                if (!e.described) { toast("Виберіть проблему або напишіть коментар"); return@setPositiveButton }
-                e.describedAt = System.currentTimeMillis()
-                Events.update(this, e)
-                toast("Збережено")
+                if (!e.described) {
+                    toast("Виберіть проблему або напишіть коментар")
+                } else {
+                    e.describedAt = System.currentTimeMillis()
+                    Events.update(this, e)
+                    toast("Збережено")
+                }
+                after()
             }
-            .setNegativeButton("Скасувати", null)
+            .setNegativeButton("Назад") { _, _ -> after() }
             .show()
     }
 
-    /** Спершу кладе поточний шматок у архів, потім ділиться найсвіжішим архівом дня. */
+    // ---------------- Експорт ----------------
+
+    /** Спершу — опис усіх подій; потім події й поточний шматок в архів, і «Поділитися». */
     private fun shareArchive() {
+        eventsDialog(onlyUndescribed = true) { doShare() }
+    }
+
+    private fun doShare() {
         toast("Готую архів…")
         Thread {
+            Events.exportDay(applicationContext, System.currentTimeMillis())
             store.snapshotCurrent()
             val f = store.latestArchive()
             runOnUiThread {
