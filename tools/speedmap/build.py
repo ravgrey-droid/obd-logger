@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-OSM → компактний файл «дорога → обмеження швидкості» для OBD-логера.
+OSM → компактний файл «дорога → обмеження швидкості» для Sandero Logbook.
 
 Використання:
     build.py roads.osm.pbf places.osm.pbf OUT_DIR LABEL [cams.osm.pbf]

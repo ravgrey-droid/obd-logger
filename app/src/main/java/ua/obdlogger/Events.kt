@@ -105,7 +105,7 @@ object Events {
         val key = dayKey(t)
         val day = load(ctx).filter { dayKey(it.t) == key }.sortedBy { it.t }
         val tf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
-        val sb = StringBuilder("# Sandero Бортжурнал — події «Проблема». time = момент натискання кнопки\n")
+        val sb = StringBuilder("# Sandero Logbook — події «Проблема». time = момент натискання кнопки\n")
         sb.append("id,time,problem,timing,note,described_at\n")
         for (e in day) {
             sb.append(e.id).append(',')

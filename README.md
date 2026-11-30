@@ -1,4 +1,4 @@
-# OBD Логер (Android)
+# Sandero Logbook (Android; раніше OBD Логер)
 
 Фоновий логер ELM327 (Bluetooth Classic / SPP) для пошуку епізодичних проблем — плаваючих обертів тощо.
 Цільове авто: Renault Sandero Stepway 2020, 0.9 TCe H4Bt, Easy-R. Android 10+ (перевіряється на Android 13).
@@ -33,7 +33,7 @@
 
 ## Збірка
 GitHub Actions (`.github/workflows/build.yml`) на кожен push у `main` збирає APK і публікує реліз `latest`:
-`https://github.com/<логін>/<репозиторій>/releases/latest` (файл `obd-logger-v0.1-buildN.apk`).
+`https://github.com/<логін>/<репозиторій>/releases/latest` (файл `sandero-logbook-v0.1-buildN.apk`).
 APK підписано постійним ключем із `keystore/` (лише для особистого використання), тож нові версії ставляться поверх.
 
 Локально: Android Studio → Open → Run, або `gradle :app:assembleDebug` (JDK 17, Android SDK 34).

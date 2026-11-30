@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "ObdLogger"
+rootProject.name = "SanderoLogbook"
 include(":app")

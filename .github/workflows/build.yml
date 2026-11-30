@@ -26,15 +26,15 @@ jobs:
       - name: Build
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
-      # Ім'я APK з версією і номером збірки, напр. obd-logger-v0.1-build4.apk
+      # Ім'я APK з версією і номером збірки, напр. sandero-logbook-v0.1-build4.apk
       - name: Rename
         run: |
-          echo "APK=obd-logger-v0.1-build${{ github.run_number }}.apk" >> $GITHUB_ENV
-          cp app/build/outputs/apk/debug/app-debug.apk obd-logger-v0.1-build${{ github.run_number }}.apk
+          echo "APK=sandero-logbook-v0.1-build${{ github.run_number }}.apk" >> $GITHUB_ENV
+          cp app/build/outputs/apk/debug/app-debug.apk sandero-logbook-v0.1-build${{ github.run_number }}.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: obd-logger-apk
+          name: sandero-logbook-apk
           path: ${{ env.APK }}
 
       # Реліз "latest" — сторінка з останнім APK: https://github.com/<логін>/<репозиторій>/releases/latest
@@ -48,5 +48,5 @@ jobs:
           echo "" >> notes.md
           echo "Коміт: ${{ github.sha }}" >> notes.md
           gh release create latest "$APK" \
-            --title "OBD Логер v0.1, збірка ${{ github.run_number }}" \
+            --title "Sandero Logbook v0.1, збірка ${{ github.run_number }}" \
             --notes-file notes.md

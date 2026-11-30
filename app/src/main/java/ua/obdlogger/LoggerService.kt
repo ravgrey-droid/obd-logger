@@ -39,7 +39,7 @@ class LoggerService : Service() {
         }
 
         /**
-         * Шторка, коли логер зупинено: «Sandero Бортжурнал зупинено», кнопка «Старт»,
+         * Шторка, коли логер зупинено: «Sandero Logbook зупинено», кнопка «Старт»,
          * натискання відкриває застосунок. Той самий id, що й у робочої шторки.
          */
         fun showIdle(ctx: Context) {
@@ -57,7 +57,7 @@ class LoggerService : Service() {
             )
             val n = Notification.Builder(ctx, CH_STATUS)
                 .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("Sandero Бортжурнал зупинено")
+                .setContentTitle("Sandero Logbook зупинено")
                 .setContentText("Натисніть «Старт», щоб почати запис")
                 .setColor(StateColors.ORANGE)
                 .setOngoing(true)
