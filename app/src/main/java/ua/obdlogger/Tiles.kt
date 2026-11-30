@@ -99,6 +99,7 @@ class Tiles(private val ctx: Context, private val big: Boolean) {
         for (t in texts) t.setTextColor(tc)
         // Ліміт і камера (з GPS і карти).
         sign.limit = if (LoggerState.gpsOn) LoggerState.limit else 0
+        sign.approx = LoggerState.posSrc != "gps"
         val cd = LoggerState.camDist
         if (LoggerState.gpsOn && cd >= 0) {
             cam.visibility = android.view.View.VISIBLE

@@ -254,6 +254,52 @@ object SpeedMap {
         return Limit(rule, 3, road, dist)
     }
 
+    // ---------------- прив'язка до доріг (рахування шляху без GPS) ----------------
+
+    /** Точка на дорозі: координати, напрямок відрізка (узгоджений з курсом), відстань до нього. */
+    class Snap(val lat: Double, val lon: Double, val bearing: Double, val distM: Double, val road: Int)
+
+    /**
+     * Найкращий відрізок дороги в радіусі maxM, напрямок якого збігається з курсом
+     * (в один чи інший бік) не гірше ніж на maxAngle. Ціна = відстань + 1 м за градус.
+     */
+    fun snapToRoad(d: Data, latDeg: Double, lonDeg: Double, course: Double, maxM: Double, maxAngle: Double): Snap? {
+        val qla = Math.round(latDeg * 1e5).toInt(); val qlo = Math.round(lonDeg * 1e5).toInt()
+        val kx = 1.1132 * cos(Math.toRadians(latDeg)); val ky = 1.1054
+        val c = Math.floorDiv(qla, CELL); val e = Math.floorDiv(qlo, CELL)
+        var best: Snap? = null; var bestCost = Double.MAX_VALUE
+        for (dc in -1..1) for (de in -1..1) {
+            val k = key(c + dc, e + de)
+            var i = lowerBound(d.index, k shl 32)
+            while (i < d.index.size && (d.index[i] ushr 32) == k) {
+                val s = (d.index[i] and 0xFFFFFFFFL).toInt()
+                i++
+                val ax = (d.lon[s] - qlo) * kx; val ay = (d.lat[s] - qla) * ky
+                val bx = (d.lon[s + 1] - qlo) * kx; val by = (d.lat[s + 1] - qla) * ky
+                val dx = bx - ax; val dy = by - ay
+                val l2 = dx * dx + dy * dy
+                if (l2 < 1.0) continue
+                val t = (-(ax * dx + ay * dy) / l2).coerceIn(0.0, 1.0)
+                val px = ax + t * dx; val py = ay + t * dy
+                val dist = hypot(px, py)
+                if (dist > maxM) continue
+                val segB = (Math.toDegrees(atan2(dx, dy)) + 360) % 360
+                val fwd = angleDiff(segB, course); val back = angleDiff((segB + 180) % 360, course)
+                val ang = minOf(fwd, back)
+                if (ang > maxAngle) continue
+                val cost = dist + ang
+                if (cost < bestCost) {
+                    bestCost = cost
+                    best = Snap(
+                        (qla + py / ky) / 1e5, (qlo + px / kx) / 1e5,
+                        if (fwd <= back) segB else (segB + 180) % 360, dist, roadOf(d, s),
+                    )
+                }
+            }
+        }
+        return best
+    }
+
     // ---------------- камери ----------------
 
     private fun bearingTo(la1: Double, lo1: Double, la2: Double, lo2: Double): Double {

@@ -197,7 +197,17 @@ class MainActivity : Activity() {
                 else -> "увімкнеться разом зі зв'язком з авто"
             })
             if (LoggerState.gpsOn && LoggerState.limit > 0) append(" · ліміт ").append(LoggerState.limit).append(when (LoggerState.limitSrc) {
-                1 -> " (знак на карті)"; 2 -> " (зона на карті)"; 3 -> " (правило ПДР)"; else -> "" })
+                1 -> " (знак на карті)"; 2 -> " (зона на карті)"; 3 -> " (правило ПДР)"; 4 -> " (приблизно, мережа)"; else -> "" })
+            if (prefs.drEnabled && LoggerState.gpsOn) {
+                append("\nПозиція: ").append(when (LoggerState.posSrc) {
+                    "gps" -> "GPS"
+                    "dr" -> String.format(java.util.Locale.US, "розрахунок, ±%.0f м", LoggerState.posErr)
+                    "net" -> String.format(java.util.Locale.US, "мережа, ±%.0f м", LoggerState.posErr)
+                    else -> "невідома"
+                })
+                if (LoggerState.gpsSpoof) append(" · ⚠ схоже на підміну GPS")
+                if (LoggerState.gpsNote.isNotEmpty()) append(" · GPS відкинуто: ").append(LoggerState.gpsNote)
+            }
             append("\nКарта лімітів: ").append(LoggerState.mapInfo.ifEmpty { "не завантажена" })
         }
         tiles.update()
@@ -325,6 +335,13 @@ class MainActivity : Activity() {
                 if (map == REGION_UA) GREEN else GREY) { downloadMap("ukraine", REGION_UA) },
             Triple("Видалити карту лімітів" + if (map != null) "\n($map)" else "\n(не завантажена)",
                 if (map != null) RED else GREY) { deleteMap() },
+            Triple("Захист від глушіння/підміни GPS\n(експериментально): " + if (prefs.drEnabled) "увімк." else "вимк.",
+                if (prefs.drEnabled) GREEN else GREY) {
+                prefs.drEnabled = !prefs.drEnabled
+                toast(if (prefs.drEnabled)
+                    "Увімкнено: без GPS або при підміні позиція рахується за OBD-швидкістю, гіроскопом і картою доріг. Діє з наступного старту логера"
+                else "Вимкнено (з наступного старту логера)")
+            },
             Triple("Підсвітка фону відносно ліміту\n(експериментально): " + if (prefs.speedHighlight) "увімк." else "вимк.",
                 if (prefs.speedHighlight) GREEN else GREY) {
                 prefs.speedHighlight = !prefs.speedHighlight

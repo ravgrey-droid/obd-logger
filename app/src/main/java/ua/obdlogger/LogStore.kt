@@ -168,7 +168,9 @@ class LogStore(private val ctx: Context) {
         w.write("# Sandero Logbook — GPS\n")
         w.write("# limit_src: 1=тег maxspeed з карти, 2=зона з карти, 3=правило ПДР (населений пункт 50 / поза 90 / автомагістраль 130 / житлова 20), 0=немає\n")
         w.write("# карта: " + (LoggerState.mapInfo.ifEmpty { "не завантажена" }) + "\n")
-        w.write("time,lat,lon,acc_m,gps_speed_kmh,bearing_deg,obd_speed_kmh,limit_kmh,limit_src,cam_dist_m,cam_limit_kmh\n")
+        w.write("# limit_src 4 = приблизно за позицією з мережі (населений пункт 50 / поза 90)\n")
+        w.write("# pos_src: gps / dr (розрахунок: OBD-швидкість + гіроскоп + дороги) / net (мережа); lat,lon — прийнята позиція, acc_m — її похибка; raw_* — сирий GPS-фікс; gps_note — чому фікс відкинуто; speed_k — поправка OBD-швидкості за GPS\n")
+        w.write("time,lat,lon,acc_m,gps_speed_kmh,bearing_deg,obd_speed_kmh,limit_kmh,limit_src,cam_dist_m,cam_limit_kmh,pos_src,gps_note,raw_lat,raw_lon,raw_acc_m,heading_deg,speed_k\n")
         w.flush()
         LoggerState.gpsChunkUri = uri
         LoggerState.gpsChunkName = name

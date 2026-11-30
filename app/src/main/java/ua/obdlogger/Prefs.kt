@@ -27,6 +27,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("gps", false)
         set(v) = sp.edit().putBoolean("gps", v).apply()
 
+    /** Захист від глушіння/підміни GPS: рахування шляху за OBD і гіроскопом (експериментально). */
+    var drEnabled: Boolean
+        get() = sp.getBoolean("dr", false)
+        set(v) = sp.edit().putBoolean("dr", v).apply()
+
     /** Завантажена карта лімітів: назва регіону і дата завантаження. */
     var mapRegion: String?
         get() = sp.getString("mapRegion", null)
@@ -71,6 +76,11 @@ object LoggerState {
     /** Камера попереду: відстань, м (-1 — немає) і ліміт на ній. */
     @Volatile var camDist = -1
     @Volatile var camLimit = 0
+    /** Джерело позиції: "gps" / "dr" (розрахунок) / "net" (мережа) / "" і оцінка похибки, м. */
+    @Volatile var posSrc = ""
+    @Volatile var posErr = 0.0
+    @Volatile var gpsSpoof = false
+    @Volatile var gpsNote = ""
     /** Опис завантаженої карти лімітів, напр. «Дніпропетровська обл., 30.11.2026». */
     @Volatile var mapInfo = ""
     @Volatile var gpsChunkUri: android.net.Uri? = null

@@ -10,6 +10,9 @@ import android.view.View
 class LimitSign(ctx: Context) : View(ctx) {
     var limit = 0
         set(v) { if (field != v) { field = v; invalidate() } }
+    /** Позиція розрахункова (без GPS) — сіре кільце. */
+    var approx = false
+        set(v) { if (field != v) { field = v; invalidate() } }
 
     private val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); style = Paint.Style.FILL }
     private val red = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD32F2F.toInt(); style = Paint.Style.STROKE }
@@ -25,6 +28,7 @@ class LimitSign(ctx: Context) : View(ctx) {
         val cx = width / 2f; val cy = height / 2f
         val ring = s * 0.12f
         red.strokeWidth = ring
+        red.color = if (approx) 0xFF9E9E9E.toInt() else 0xFFD32F2F.toInt()
         c.drawCircle(cx, cy, s / 2f - ring / 2f, white)
         c.drawCircle(cx, cy, s / 2f - ring / 2f, red)
         val t = limit.toString()
