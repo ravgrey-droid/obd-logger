@@ -314,7 +314,9 @@ class MainActivity : Activity() {
         // (текст, колір, дія); увімкнені перемикачі — зелені.
         val items = listOf<Triple<String, Int, () -> Unit>>(
             Triple("Bluetooth (спарити адаптер)", GREY) { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
-            Triple("Дозволити роботу у фоні", GREY) { askBattery() },
+            if (getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
+                Triple("Робота у фоні: дозволено", GREEN) { askBattery() }
+            else Triple("Дозволити роботу у фоні", GREY) { askBattery() },
             Triple("GPS: запис координат і ліміти\n(експериментально): " + if (prefs.gpsEnabled) "увімк." else "вимк.",
                 if (prefs.gpsEnabled) GREEN else GREY) { toggleGps() },
             Triple("Карта лімітів — Дніпропетровська обл. (~1 МБ):\n" + if (map == REGION_DNIPRO) "завантажена · оновити" else "завантажити",
