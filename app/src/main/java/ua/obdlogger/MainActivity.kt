@@ -163,6 +163,7 @@ class MainActivity : Activity() {
             append("\nАдаптер: ").append(LoggerState.adapter.ifEmpty { "—" })
             append("\nПротокол: ").append(LoggerState.protocol.ifEmpty { "—" })
             append("\nПідтримує: ").append(LoggerState.supported.ifEmpty { "—" })
+            if (LoggerState.supportedHex.isNotEmpty()) append("\nPID від ЕБУ: ").append(LoggerState.supportedHex)
             LoggerState.chunkName?.let { append("\nПоточний файл: ").append(it) }
         }
         liveView.text = LoggerState.live

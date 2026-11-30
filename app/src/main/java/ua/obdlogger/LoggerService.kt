@@ -201,9 +201,25 @@ class LoggerService : Service() {
     }
 
     private fun session(elm: Elm327) {
-        val active = Pids.all.indices.filter { elm.supported.contains(Pids.all[it].pid) }
+        // Масштаби з PID 4F: A — макс. λ, D — макс. MAP ×10 кПа.
+        Pids.mapScale = 1.0
+        Pids.lambdaScale = 2.0
+        if (elm.supported.contains(0x4F)) {
+            elm.readPid(0x4F, 4)?.let { d ->
+                if (d[0] > 0) Pids.lambdaScale = d[0].toDouble()
+                if (d[3] > 0) Pids.mapScale = d[3] * 10.0 / 255.0
+            }
+        }
+        val active = Pids.all.indices.filter { i ->
+            val p = Pids.all[i]
+            elm.supported.contains(p.pid) &&
+                // якщо є 34, колонки з 24 не потрібні (та сама λ)
+                !(p.pid == 0x24 && elm.supported.contains(0x34))
+        }
         LoggerState.protocol = elm.protocol
-        LoggerState.supported = active.joinToString(", ") { Pids.all[it].col }
+        LoggerState.supported = active.map { Pids.all[it].col }.distinct().joinToString(", ")
+        LoggerState.supportedHex = elm.supported.sorted().joinToString(" ") { "%02X".format(it) } +
+            String.format(java.util.Locale.US, " · масштаб MAP %.2f, λ %.0f", Pids.mapScale, Pids.lambdaScale)
         acquireWake()
         val cols = active + Pids.VOLT
         try { store.archiveOrphans() } catch (_: Exception) {}

@@ -34,6 +34,8 @@ object LoggerState {
     @Volatile var adapter = ""
     @Volatile var protocol = ""
     @Volatile var supported = ""
+    /** Усі PID, які оголошує ЕБУ (hex), і масштаби з 4F. */
+    @Volatile var supportedHex = ""
     @Volatile var filesVersion = 0
     /** Поточний відкритий шматок логу (для копії в архів перед відправкою). */
     @Volatile var chunkUri: android.net.Uri? = null

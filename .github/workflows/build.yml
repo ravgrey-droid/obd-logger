@@ -43,6 +43,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
+          # Примітки — перший розділ CHANGELOG.md
+          awk '/^## /{n++} n==1' CHANGELOG.md > notes.md
+          echo "" >> notes.md
+          echo "Коміт: ${{ github.sha }}" >> notes.md
           gh release create latest "$APK" \
             --title "OBD Логер v0.1, збірка ${{ github.run_number }}" \
-            --notes "Автоматична збірка з коміту ${{ github.sha }}"
+            --notes-file notes.md

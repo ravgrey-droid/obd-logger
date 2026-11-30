@@ -63,6 +63,7 @@ class LogStore(private val ctx: Context) {
         val sb = StringBuilder("# OBD Логер — поїздка\n")
         legend(sb, car)
         sb.append("# протокол: ").append(LoggerState.protocol).append(", адаптер: ").append(LoggerState.adapter).append('\n')
+        sb.append("# PID від ЕБУ: ").append(LoggerState.supportedHex).append('\n')
         sb.append("# початок поїздки: ")
             .append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(sessionStart)))
             .append(", частина ").append(part).append(" (t_s — від початку поїздки)\n")
