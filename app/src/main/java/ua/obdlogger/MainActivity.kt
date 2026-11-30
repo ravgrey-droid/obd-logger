@@ -92,7 +92,27 @@ class MainActivity : Activity() {
             insets
         }
 
-        // Три плитки згори: швидкість, оберти, миттєва витрата.
+        // Верхній рядок: Старт/Стоп + адаптер (стан Bluetooth), під ним — рядок стану.
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        toggleBtn = button("Старт") { toggle() }
+        topRow.addView(toggleBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        spinner = Spinner(this)
+        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                if (pos < addresses.size) prefs.deviceAddress = addresses[pos]
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+        topRow.addView(spinner, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(topRow)
+
+        statusView = TextView(this).apply { textSize = 14f; setPadding(0, px(2), 0, px(10)) }
+        root.addView(statusView)
+
+        // Три плитки: швидкість, оберти, миттєва витрата.
         val tiles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         speedTile = tile(tiles, "км/год").first
         rpmTile = tile(tiles, "об/хв").first
@@ -114,21 +134,6 @@ class MainActivity : Activity() {
         eventsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(eventsBox)
 
-        spinner = Spinner(this)
-        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                if (pos < addresses.size) prefs.deviceAddress = addresses[pos]
-            }
-            override fun onNothingSelected(p: AdapterView<*>?) {}
-        }
-        root.addView(spinner)
-
-        toggleBtn = button("Старт") { toggle() }
-        root.addView(toggleBtn)
-
-        statusView = TextView(this).apply { textSize = 14f; setPadding(0, px(8), 0, px(8)) }
-        root.addView(statusView)
-
         infoBtn = button("Інформація про обмін ▸") {
             infoShown = !infoShown
             infoView.visibility = if (infoShown) View.VISIBLE else View.GONE
@@ -142,8 +147,6 @@ class MainActivity : Activity() {
         root.addView(liveView)
 
         root.addView(button("Надіслати архів логів") { shareArchive() })
-        root.addView(button("Bluetooth (спарити адаптер)") { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) })
-        root.addView(button("Дозволити роботу у фоні") { askBattery() })
 
         setContentView(ScrollView(this).apply { addView(root) })
     }
@@ -273,6 +276,34 @@ class MainActivity : Activity() {
         if (prefs.deviceAddress == null) { toast("Спершу спарте адаптер"); return }
         prefs.enabled = true
         LoggerService.start(this)
+    }
+
+    // ---------------- Налаштування (коліщатко в заголовку) ----------------
+
+    override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
+        menu.add(0, 1, 0, "Налаштування")
+            .setIcon(R.drawable.ic_settings)
+            .setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean {
+        if (item.itemId == 1) { settingsDialog(); return true }
+        return super.onOptionsItemSelected(item)
+    }
+
+    private fun settingsDialog() {
+        val items = arrayOf("Bluetooth (спарити адаптер)", "Дозволити роботу у фоні")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Налаштування")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                    1 -> askBattery()
+                }
+            }
+            .setNegativeButton("Закрити", null)
+            .show()
     }
 
     private fun markProblem() {
