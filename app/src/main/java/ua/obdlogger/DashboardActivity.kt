@@ -143,19 +143,12 @@ class DashboardActivity : Activity() {
         val lim = if (LoggerState.gpsOn) LoggerState.limit else 0
         if (prefs.speedHighlight && LoggerState.connected && v != null && lim > 0) {
             val sp = Fuel.speed(v)
-            if (!sp.isNaN()) {
-                val over = sp - lim
-                bg = when {
-                    over > 20 -> 0xFFE53935.toInt()
-                    over > 10 -> 0xFFFF9800.toInt()
-                    over > 0 -> 0xFFFFCC80.toInt()
-                    else -> bg
-                }
-            }
+            val c = StateColors.overLimit(sp, lim)
+            if (c != 0) bg = c
         }
         root.setBackgroundColor(bg)
-        // На помаранчевих фонах — чорний текст, на чорному і червоному — білий.
-        val fg = if (bg == 0xFFFF9800.toInt() || bg == 0xFFFFCC80.toInt()) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+        // На жовтому фоні — чорний текст, на чорному і червоному — білий.
+        val fg = if (bg == StateColors.YELLOW) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
         tiles.update(fg)
         topSign.limit = lim
         topSign.approx = LoggerState.posSrc != "gps"

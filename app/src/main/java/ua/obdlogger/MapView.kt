@@ -169,7 +169,11 @@ class MapView(ctx: Context) : View(ctx) {
                 val a = Math.toDegrees(kotlin.math.atan2((e.getY(1) - e.getY(0)).toDouble(), (e.getX(1) - e.getX(0)).toDouble()))
                 if (!lastAng.isNaN()) {
                     val da = Nav.signedDiff(lastAng, a)
-                    if (!rotating) { rotAcc += da; if (abs(rotAcc) > 12) { rotating = true; rotMode = Rot.FREE } }
+                    if (!rotating) { rotAcc += da; if (abs(rotAcc) > 12) {
+                        rotating = true
+                        if (rotMode != Rot.FREE) prePanMode = rotMode
+                        rotMode = Rot.FREE
+                    } }
                     else { bearing = (bearing - da + 360) % 360; invalidate() }
                 }
                 lastAng = a
@@ -185,6 +189,7 @@ class MapView(ctx: Context) : View(ctx) {
                     }
                     // Зсув екрана → зсув на мапі з урахуванням повороту.
                     if (rotMode == Rot.HEADING) { prePanMode = Rot.HEADING; rotMode = Rot.FREE }
+                    follow = false
                     val b = Math.toRadians(bearing)
                     val mx = dx * cos(b) - dy * kotlin.math.sin(b)
                     val my = dx * kotlin.math.sin(b) + dy * cos(b)

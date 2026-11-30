@@ -60,6 +60,7 @@ class MapActivity : Activity() {
 
         root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
         map = MapView(this)
+        if (prefs.mapNorthUp) map.rotMode = MapView.Rot.NORTH
         root.addView(map, FrameLayout.LayoutParams(-1, -1).apply { setMargins(px(6), px(6), px(6), px(6)) })
 
         // Верхня смуга.
@@ -113,17 +114,18 @@ class MapActivity : Activity() {
             setMargins(0, 0, px(14), px(30))
         })
         recenter = circle("◎", 30f) { map.recenter() }
-        recenter.visibility = View.GONE
         root.addView(recenter, FrameLayout.LayoutParams(px(64), px(64), Gravity.BOTTOM or Gravity.END).apply {
             setMargins(0, 0, px(26), px(134))
         })
-        map.onFollowChanged = { f -> recenter.visibility = if (f) View.GONE else View.VISIBLE }
+        // «◎» («де я») видно завжди; коли мапа не стежить за позицією — підсвічена блакитним.
+        map.onFollowChanged = { f -> recenter.alpha = if (f) 0.75f else 1f; recenter.setTextColor(if (f) 0xFFFFFFFF.toInt() else 0xFF29B6F6.toInt()) }
 
         // Компас під верхньою смугою праворуч: стрілка показує північ;
         // натискання — «північ угорі» ↔ «за курсом» (поворот двома пальцями — вільно).
         val compass = Compass(this)
         compass.setOnClickListener {
             val m = map.cycleRotation()
+            prefs.mapNorthUp = m == MapView.Rot.NORTH
             Toast.makeText(this, if (m == MapView.Rot.NORTH) "Північ угорі" else "Мапа повертається за курсом", Toast.LENGTH_SHORT).show()
         }
         root.addView(compass, FrameLayout.LayoutParams(px(56), px(56), Gravity.TOP or Gravity.END).apply {
@@ -235,9 +237,9 @@ class MapActivity : Activity() {
 
         // Рамка — підсвітка відносно ліміту.
         var bg = 0xFF000000.toInt()
-        if (prefs.speedHighlight && !sp.isNaN() && lim > 0) {
-            val over = sp - lim
-            bg = when { over > 20 -> 0xFFE53935.toInt(); over > 10 -> 0xFFFF9800.toInt(); over > 0 -> 0xFFFFCC80.toInt(); else -> bg }
+        if (prefs.speedHighlight) {
+            val c = StateColors.overLimit(shown, lim)
+            if (c != 0) bg = c
         }
         root.setBackgroundColor(bg)
 

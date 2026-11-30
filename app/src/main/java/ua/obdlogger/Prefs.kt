@@ -27,6 +27,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("gps", false)
         set(v) = sp.edit().putBoolean("gps", v).apply()
 
+    /** Мапа: північ угорі (інакше — за курсом). */
+    var mapNorthUp: Boolean
+        get() = sp.getBoolean("map_north", false)
+        set(v) = sp.edit().putBoolean("map_north", v).apply()
+
     /** Захист від глушіння/підміни GPS: рахування шляху за OBD і гіроскопом (експериментально). */
     var drEnabled: Boolean
         get() = sp.getBoolean("dr", false)
@@ -108,5 +113,14 @@ object StateColors {
     const val ORANGE = 0xFFFF8C00.toInt()
     const val NAVY = 0xFF0B1F4B.toInt()
     fun bg(connected: Boolean) = if (connected) NAVY else ORANGE
+    const val YELLOW = 0xFFFFD600.toInt()
+    const val RED = 0xFFE53935.toInt()
+    /** Підсвітка відносно ліміту: жовтий — від ліміт+15, червоний — від ліміт+18; 0 — без підсвітки. */
+    fun overLimit(speed: Double, limit: Int): Int = when {
+        speed.isNaN() || limit <= 0 -> 0
+        speed >= limit + 18 -> RED
+        speed >= limit + 15 -> YELLOW
+        else -> 0
+    }
     fun fg(connected: Boolean) = if (connected) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
 }
