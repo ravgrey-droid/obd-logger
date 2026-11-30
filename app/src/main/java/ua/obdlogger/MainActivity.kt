@@ -121,6 +121,15 @@ class MainActivity : Activity() {
         handler.removeCallbacks(tick)
     }
 
+    /** Прокрутка з завжди видимою смугою — щоб було видно, що вміст довший за екран. */
+    private fun vScroll(v: View) = ScrollView(this).apply {
+        isVerticalScrollBarEnabled = true
+        isScrollbarFadingEnabled = false
+        scrollBarStyle = View.SCROLLBARS_INSIDE_INSET
+        isFillViewport = false
+        addView(v)
+    }
+
     private fun button(text: String, onClick: () -> Unit) = Button(this).apply {
         this.text = text
         isAllCaps = false
@@ -214,7 +223,7 @@ class MainActivity : Activity() {
         // 7. Експорт.
         root.addView(button("Надіслати архів логів") { shareArchive() })
 
-        setContentView(ScrollView(this).apply { addView(root) })
+        setContentView(vScroll(root))
     }
 
     private fun refresh() {
@@ -397,7 +406,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(px(20), px(8), px(20), px(4))
         }
-        val scroll = android.widget.ScrollView(this).apply { addView(list) }
+        val scroll = vScroll(list)
         val dlg = AlertDialog.Builder(this)
             .setTitle("Налаштування")
             .setView(scroll)
@@ -565,7 +574,7 @@ class MainActivity : Activity() {
         }
         val dlg = AlertDialog.Builder(this)
             .setTitle("Датчики")
-            .setView(ScrollView(this).apply { addView(tv) })
+            .setView(vScroll(tv))
             .setPositiveButton("Закрити", null)
             .create()
         dlg.setOnDismissListener { handler.removeCallbacks(updater) }
@@ -607,7 +616,7 @@ class MainActivity : Activity() {
      */
     private fun eventsDialog(onlyUndescribed: Boolean, onDone: (() -> Unit)?) {
         val all = Events.load(this).sortedByDescending { it.t }
-        val list = if (onlyUndescribed) all.filter { !it.described } else all.take(30)
+        val list = if (onlyUndescribed) all.filter { !it.described } else all
         if (onlyUndescribed && list.isEmpty()) { onDone?.invoke(); return }
 
         val box = LinearLayout(this).apply {
@@ -624,7 +633,7 @@ class MainActivity : Activity() {
 
         val dlg = AlertDialog.Builder(this)
             .setTitle(if (onlyUndescribed) "Опишіть події" else "Події")
-            .setView(ScrollView(this).apply { addView(box) })
+            .setView(vScroll(box))
             .setNegativeButton(if (onlyUndescribed) "Скасувати експорт" else "Закрити", null)
             .create()
         for (e in list) {
@@ -668,7 +677,7 @@ class MainActivity : Activity() {
 
         AlertDialog.Builder(this)
             .setTitle("Подія ${tf.format(Date(e.t))}")
-            .setView(ScrollView(this).apply { addView(box) })
+            .setView(vScroll(box))
             .setPositiveButton("Зберегти") { _, _ ->
                 e.problem = options.getOrNull(rgP.checkedRadioButtonId - 100) ?: ""
                 e.timing = Events.TIMINGS.getOrNull(rgT.checkedRadioButtonId - 200) ?: ""
