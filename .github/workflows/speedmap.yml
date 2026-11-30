@@ -6,6 +6,9 @@ name: Speed map (OSM)
 on:
   workflow_dispatch: {}
 
+permissions:
+  contents: write
+
 jobs:
   speedmap:
     runs-on: ubuntu-latest
@@ -57,3 +60,20 @@ jobs:
             out/*.json
             out/*.csv
             dnp.geojson
+
+      # Окремий реліз «speedmap» (не позначається як останній, щоб не заважати релізу APK).
+      # Застосунок качає звідси: .../releases/download/speedmap/speedmap_<регіон>.zip
+      - name: Опублікувати карту
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          D=$(date -u +%Y-%m-%d)
+          echo "$D" > out/speedmap_version.txt
+          {
+            echo "Карта лімітів швидкості з OpenStreetMap (© учасники OpenStreetMap, ODbL), дані Geofabrik від $D."
+            echo ""
+            cat out/stats_dnipro_oblast.md out/stats_ukraine.md
+          } > map_notes.md
+          gh release delete speedmap --yes --cleanup-tag || true
+          gh release create speedmap out/speedmap_dnipro_oblast.zip out/speedmap_ukraine.zip out/speedmap_version.txt \
+            --title "Карта лімітів $D" --notes-file map_notes.md --latest=false
