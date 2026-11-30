@@ -157,6 +157,11 @@ class MapActivity : Activity() {
         item("Легенда", 0xFF5A5A5A.toInt()) { legend() }
         item("Тест: позиція телефона без авто — " + if (TestGps.on) "увімк." else "вимк.",
             if (TestGps.on) 0xFF2E7D32.toInt() else 0xFF5A5A5A.toInt()) { toggleTestGps() }
+        item("Скинути GPS (якщо позиція не відновилась після глушіння / підміни)", 0xFF5A5A5A.toInt()) {
+            val g = Gps.current
+            if (g != null) g.resetAgps("вручну") else Gps.resetAgpsNow(this)
+            Toast.makeText(this, "GPS скинуто: приймач шукає супутники заново (1–3 хв просто неба; з інтернетом швидше)", Toast.LENGTH_LONG).show()
+        }
         dlg.show()
     }
 

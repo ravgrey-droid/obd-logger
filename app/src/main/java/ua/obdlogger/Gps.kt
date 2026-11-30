@@ -6,6 +6,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.location.GnssStatus
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -56,6 +57,61 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
     private var gyroBias = 0.0        // °/с, оцінка на стоянці
     private var hasGyro = false
 
+    // Супутники (з GnssStatus): у фіксі / видно, середня і максимальна сила сигналу C/N0, дБГц.
+    @Volatile private var satUsed = -1
+    @Volatile private var satView = -1
+    @Volatile private var cn0Avg = Double.NaN
+    @Volatile private var cn0Max = Double.NaN
+    private val gnssCb = object : GnssStatus.Callback() {
+        override fun onSatelliteStatusChanged(s: GnssStatus) {
+            var used = 0; var sumUsed = 0.0
+            val all = ArrayList<Double>(s.satelliteCount)
+            for (i in 0 until s.satelliteCount) {
+                val c = s.getCn0DbHz(i).toDouble()
+                if (c > 0) all.add(c)
+                if (s.usedInFix(i)) { used++; sumUsed += c }
+            }
+            satUsed = used; satView = s.satelliteCount
+            all.sortDescending()
+            cn0Max = all.firstOrNull() ?: Double.NaN
+            // Середнє — по супутниках у фіксі; без фіксу — по 4 найсильніших.
+            cn0Avg = if (used > 0) sumUsed / used else if (all.isNotEmpty()) all.take(4).average() else Double.NaN
+        }
+        override fun onStopped() { satUsed = -1; satView = -1; cn0Avg = Double.NaN; cn0Max = Double.NaN }
+    }
+
+    // Автоскидання A-GPS (лише з «Захистом від глушіння»): якщо після глушіння/підміни приймач «застряг».
+    private var noFixSince = 0L
+    private var spoofSince = 0L
+    private var lastReset = 0L
+    private var resetNote = ""
+
+    /** Скинути допоміжні дані GPS (як «Reset A-GPS»): приймач шукає супутники заново, свіжий час/дані з інтернету. */
+    @SuppressLint("MissingPermission")
+    fun resetAgps(reason: String) {
+        lastReset = System.currentTimeMillis()
+        resetNote = "скидання GPS: $reason"
+        resetAgpsNow(ctx)
+        try {
+            lm?.removeUpdates(this)
+            lm?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper())
+            if (dr && lm?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true)
+                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 10_000L, 0f, this, Looper.getMainLooper())
+        } catch (_: Exception) {}
+    }
+
+    companion object {
+        /** Активний GPS (сесія з авто або тест) — для ручного скидання з меню мапи. */
+        @Volatile var current: Gps? = null
+
+        fun resetAgpsNow(ctx: Context) {
+            val lm = ctx.getSystemService(LocationManager::class.java) ?: return
+            for (cmd in listOf("delete_aiding_data", "force_time_injection", "force_psds_injection", "force_xtra_injection")) {
+                try { lm.sendExtraCommand(LocationManager.GPS_PROVIDER, cmd, null) } catch (_: Exception) {}
+            }
+        }
+    }
+
     private val tickTask = object : Runnable {
         override fun run() {
             if (!running) return
@@ -71,6 +127,8 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
             lm?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper())
             LoggerState.gpsOn = true
             LoggerState.gpsStatus = "GPS: чекаю супутники"
+            current = this
+            try { lm?.registerGnssStatusCallback(gnssCb, main) } catch (_: Exception) {}
         } catch (e: Exception) {
             LoggerState.gpsOn = false
             LoggerState.gpsStatus = "GPS: ${e.message}"
@@ -96,6 +154,8 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
         saveParked(force = true)
         main.removeCallbacks(tickTask)
         try { lm?.removeUpdates(this) } catch (_: Exception) {}
+        try { lm?.unregisterGnssStatusCallback(gnssCb) } catch (_: Exception) {}
+        if (current === this) current = null
         try { sm?.unregisterListener(this) } catch (_: Exception) {}
         LoggerState.gpsOn = false
         LoggerState.gpsSpeed = Double.NaN
@@ -200,11 +260,26 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
         LoggerState.gpsSpoof = o.spoof
         LoggerState.gpsNote = o.note
         val lf = gpsFix
+        val sats = if (satView >= 0) String.format(Locale.US, " · супутники %d/%d", maxOf(satUsed, 0), satView) +
+            (if (!cn0Avg.isNaN()) String.format(Locale.US, ", сигнал %.0f дБ", cn0Avg) else "") else ""
+        // Ознака глушіння: супутники видно, але сигнал слабкий і фіксу немає.
+        val jam = !gpsAlive && satView > 0 && !cn0Avg.isNaN() && cn0Avg < 22
         LoggerState.gpsStatus = when {
-            lf == null -> LoggerState.gpsStatus.ifEmpty { "GPS: чекаю супутники" }
+            lf == null && !gpsAlive -> "GPS: чекаю супутники"
             !gpsAlive -> "GPS: немає сигналу"
-            lf.acc.isNaN() -> "GPS: є сигнал"
+            lf!!.acc.isNaN() -> "GPS: є сигнал"
             else -> String.format(Locale.US, "GPS: ±%.0f м", lf.acc)
+        } + sats + (if (jam) " · схоже на глушіння" else "")
+
+        // Автоскидання A-GPS: немає фіксу ≥ 3 хв на ходу або «підміна» ≥ 3 хв; не частіше ніж раз на 10 хв.
+        if (dr) {
+            val moving = !obd.isNaN() && obd > 10
+            noFixSince = if (gpsAlive || !moving) 0L else if (noFixSince == 0L) now else noFixSince
+            spoofSince = if (!o.spoof) 0L else if (spoofSince == 0L) now else spoofSince
+            if (now - lastReset > 10 * 60_000L) {
+                if (noFixSince > 0 && now - noFixSince > 3 * 60_000L) { resetAgps("немає фіксу 3 хв"); noFixSince = 0L }
+                else if (spoofSince > 0 && now - spoofSince > 3 * 60_000L) { resetAgps("підміна 3 хв"); spoofSince = 0L }
+            }
         }
 
         // Ліміт і камера.
@@ -231,7 +306,7 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
         LoggerState.camDist = camD
         LoggerState.camLimit = camL
 
-        if (o.src == "" && fix == null) return   // нічого писати
+        if (o.src == "" && fix == null && satView < 0 && resetNote.isEmpty()) return   // нічого писати
 
         // Запис; щогодини — новий шматок, старий в архів.
         var w = writer
@@ -251,7 +326,10 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
             o.src, o.note + (if (o.spoof) " (підміна?)" else ""),
             f(raw?.lat ?: Double.NaN, 6), f(raw?.lon ?: Double.NaN, 6), f(raw?.acc ?: Double.NaN, 0),
             f(o.heading, 0), if (dr) String.format(Locale.US, "%.3f", nav.speedK) else "",
+            if (satUsed >= 0) satUsed.toString() else "", if (satView >= 0) satView.toString() else "",
+            f(cn0Avg, 1), f(cn0Max, 1), resetNote,
         ))
+        resetNote = ""
     }
 
     // Для Android 10 (на 11+ мають реалізацію за замовчуванням).
