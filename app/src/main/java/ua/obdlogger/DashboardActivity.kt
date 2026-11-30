@@ -2,6 +2,7 @@ package ua.obdlogger
 
 import android.app.Activity
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -13,6 +14,7 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 
 /** Повноекранна «Приладова панель»: темний фон, 3 плитки, «Проблема», «Згорнути». */
@@ -42,21 +44,38 @@ class DashboardActivity : Activity() {
 
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(0, px(24), 0, 0)
         }
+        // «ПРОБЛЕМА» — заокруглена кнопка.
         row.addView(Button(this).apply {
             text = "⚠  ПРОБЛЕМА"; isAllCaps = false; textSize = 24f
             setTypeface(typeface, Typeface.BOLD); minHeight = px(80)
+            setTextColor(0xFFFFFFFF.toInt())
+            stateListAnimator = null
+            background = GradientDrawable().apply {
+                cornerRadius = px(40).toFloat()
+                setColor(0xFF5A5A5A.toInt())
+            }
             setOnClickListener {
                 Events.mark(this@DashboardActivity)
                 Toast.makeText(this@DashboardActivity, "⚠ Подію зафіксовано", Toast.LENGTH_SHORT).show()
             }
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2.2f))
+        }, LinearLayout.LayoutParams(0, px(80), 1f))
         row.addView(View(this), LinearLayout.LayoutParams(px(32), 1))
-        row.addView(Button(this).apply {
-            text = "Згорнути"; isAllCaps = false; textSize = 18f; minHeight = px(80)
+        // «Згорнути» — хрестик у кружечку.
+        row.addView(TextView(this).apply {
+            text = "✕"; textSize = 34f; gravity = Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt())
+            contentDescription = "Згорнути"
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xFF5A5A5A.toInt())
+                setStroke(px(2), 0xFFBBBBBB.toInt())
+            }
+            isClickable = true
             setOnClickListener { finish() }
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }, LinearLayout.LayoutParams(px(80), px(80)))
         root.addView(row)
 
         setContentView(root)
