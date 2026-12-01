@@ -289,6 +289,7 @@ class MainActivity : Activity() {
     private fun refresh() {
         toggleBtn.text = if (LoggerState.running) "Стоп" else "Старт"
         statusView.text = if (Sim.on) "🧪 ТЕСТОВИЙ РЕЖИМ — ${Sim.phaseName}"
+            else if (TestGps.on) "🧪 ТЕСТ: справжній GPS телефона без авто"
             else (if (LoggerState.running) "● " else "○ ") + LoggerState.status
         resView.text = ResMon.text
         infoView.text = buildString {
@@ -430,6 +431,67 @@ class MainActivity : Activity() {
         return super.onOptionsItemSelected(item)
     }
 
+    private val SEP = Triple<String, Int, () -> Unit>("", 0) {}
+
+    /** Діалог з заокругленими кнопками; null у списку — роздільник. */
+    private fun choiceDialog(title: String, items: List<Triple<String, Int, () -> Unit>?>, closeText: String = "Закрити") {
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(20), px(8), px(20), px(8)) }
+        val dlg = AlertDialog.Builder(this).setTitle(title).setView(vScroll(list)).setNegativeButton(closeText, null).create()
+        for (it in items) {
+            if (it == null) {
+                list.addView(View(this).apply { setBackgroundColor(0xFFB9B8BE.toInt()) },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(1)).apply { topMargin = px(12); leftMargin = px(6); rightMargin = px(6) })
+                continue
+            }
+            list.addView(roundItem(it.first, it.second) { dlg.dismiss(); it.third() })
+        }
+        dlg.show()
+    }
+
+    /** Налаштування → «Карти лімітів ▸» (макет 2b). */
+    private fun mapsDialog() {
+        val map = prefs.mapRegion
+        val GREY = 0xFF5A5A5A.toInt(); val GREEN = 0xFF2E7D32.toInt(); val RED = 0xFFC62828.toInt()
+        choiceDialog("Карти лімітів", listOf(
+            Triple("Дніпропетровська обл. (~1 МБ)\n" + if (map == REGION_DNIPRO) "завантажена ${mapDateStr()} · оновити" else "завантажити",
+                if (map == REGION_DNIPRO) GREEN else GREY) { downloadMap("dnipro_oblast", REGION_DNIPRO) },
+            Triple("Україна (~19 МБ)\n" + if (map == REGION_UA) "завантажена ${mapDateStr()} · оновити" else "завантажити",
+                if (map == REGION_UA) GREEN else GREY) { downloadMap("ukraine", REGION_UA) },
+            null,
+            Triple("Видалити карту" + if (map != null) "\n($map)" else "\n(не завантажена)",
+                if (map != null) RED else GREY) { deleteMap() },
+        ), "Назад")
+    }
+
+    private fun mapDateStr() = if (prefs.mapDate > 0)
+        java.text.SimpleDateFormat("dd.MM.yyyy", Locale.US).format(java.util.Date(prefs.mapDate)) else ""
+
+    /** Налаштування → «Тестовий режим» (макет 2a): вимкнено / імітація / справжній GPS без авто. */
+    private fun testModeDialog() {
+        val GREY = 0xFF5A5A5A.toInt(); val ORANGE = 0xFFEF6C00.toInt()
+        val off = !Sim.on && !TestGps.on
+        choiceDialog("Тестовий режим", listOf(
+            Triple("Вимкнено", if (off) ORANGE else GREY) {
+                Sim.stop(); TestGps.stop(); toast("Тестовий режим вимкнено")
+            },
+            Triple("Імітація поїздки\n(усе вигадане, без авто; логи не пишуться)", if (Sim.on) ORANGE else GREY) {
+                when {
+                    LoggerState.running -> toast("Спершу зупиніть логер (Стоп)")
+                    else -> { TestGps.stop(); Sim.start(); toast("Імітація: авто «їде» дорогами з карти — холостий, рух, перевищення, глушіння і підміна GPS") }
+                }
+            },
+            Triple("Справжній GPS телефона без авто\n(реальне місце, ліміти, камери; без OBD)", if (TestGps.on) ORANGE else GREY) {
+                when {
+                    LoggerState.running -> toast("Спершу зупиніть логер (Стоп)")
+                    checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED -> {
+                        toast("Потрібен дозвіл на геолокацію: Налаштування → GPS")
+                    }
+                    else -> { Sim.stop(); TestGps.start(this); toast("Тест: справжній GPS телефона без авто") }
+                }
+            },
+        ))
+    }
+
     private fun settingsDialog() {
         val map = prefs.mapRegion
         val GREY = 0xFF5A5A5A.toInt()
@@ -443,20 +505,13 @@ class MainActivity : Activity() {
             else Triple("Дозволити роботу у фоні", GREY) { askBattery() },
             Triple("GPS: запис координат і ліміти\n(експериментально): " + if (prefs.gpsEnabled) "увімк." else "вимк.",
                 if (prefs.gpsEnabled) GREEN else GREY) { toggleGps() },
-            Triple("Карта лімітів — Дніпропетровська обл. (~1 МБ):\n" + if (map == REGION_DNIPRO) "завантажена · оновити" else "завантажити",
-                if (map == REGION_DNIPRO) GREEN else GREY) { downloadMap("dnipro_oblast", REGION_DNIPRO) },
-            Triple("Карта лімітів — Україна (~19 МБ):\n" + if (map == REGION_UA) "завантажена · оновити" else "завантажити",
-                if (map == REGION_UA) GREEN else GREY) { downloadMap("ukraine", REGION_UA) },
-            Triple("Видалити карту лімітів" + if (map != null) "\n($map)" else "\n(не завантажена)",
-                if (map != null) RED else GREY) { deleteMap() },
-            Triple("Тестовий режим — імітація поїздки\n(без авто, логи не пишуться): " + if (Sim.on) "увімк." else "вимк.",
-                if (Sim.on) 0xFFEF6C00.toInt() else GREY) {
-                when {
-                    Sim.on -> { Sim.stop(); toast("Тестовий режим вимкнено") }
-                    LoggerState.running -> toast("Спершу зупиніть логер (Стоп)")
-                    else -> { Sim.start(); toast("Тестовий режим: авто «їде» дорогами з карти, фази по черзі — холостий, рух, перевищення, глушіння і підміна GPS") }
-                }
-            },
+            SEP,
+            Triple("Карти лімітів  ▸\n" + (map?.let { "$it — завантажена" } ?: "не завантажено"),
+                if (map != null) GREEN else GREY) { mapsDialog() },
+            SEP,
+            Triple("Тестовий режим: " + when { Sim.on -> "імітація поїздки"; TestGps.on -> "справжній GPS без авто"; else -> "вимк." } +
+                "\n(імітація поїздки або справжній GPS без авто)",
+                if (Sim.on || TestGps.on) 0xFFEF6C00.toInt() else GREY) { testModeDialog() },
             Triple("Захист від глушіння/підміни GPS\n(експериментально): " + if (prefs.drEnabled) "увімк." else "вимк.",
                 if (prefs.drEnabled) GREEN else GREY) {
                 prefs.drEnabled = !prefs.drEnabled
@@ -471,6 +526,7 @@ class MainActivity : Activity() {
                     "Підсвітка увімкнена (повноекранна панель і мапа): жовтий від ліміт+${prefs.warnYellow}, червоний від ліміт+${prefs.warnRed}"
                 else "Підсвітка вимкнена")
             },
+            SEP,
             Triple("Межі підсвітки: жовтий +${prefs.warnYellow}, червоний +${prefs.warnRed} км/год\n(напр. ліміт 50 → ${50 + prefs.warnYellow} / ${50 + prefs.warnRed})", GREY) { warnDialog() },
         )
         val list = LinearLayout(this).apply {
@@ -483,7 +539,13 @@ class MainActivity : Activity() {
             .setView(scroll)
             .setNegativeButton("Закрити", null)
             .create()
-        for ((text, color, action) in items) {
+        for (it in items) {
+            if (it === SEP) {
+                list.addView(View(this).apply { setBackgroundColor(0xFFB9B8BE.toInt()) },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(1)).apply { topMargin = px(14); leftMargin = px(6); rightMargin = px(6) })
+                continue
+            }
+            val (text, color, action) = it
             val b = Button(this).apply {
                 this.text = text
                 isAllCaps = false

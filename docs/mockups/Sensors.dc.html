@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Датчики</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #77767C; font-family: Roboto, sans-serif; color: #1C1B1F; padding: 16px; position: relative">
+  <div style="background: #F3F2F7; border-radius: 6px; padding: 18px 14px 8px 18px; display: flex; flex-direction: column">
+    <h2 style="margin: 0; font-size: 22px; font-weight: 500">Датчики</h2>
+    <div style="font-size: 13px; color: #6B6A70; margin: 4px 0 8px">Оновлення щосекунди. «i» — пояснення до параметра.</div>
+    <sc-for list="{{rows}}" as="r" hint-placeholder-count="19">
+      <div style="display: flex; align-items: center; gap: 8px; height: 30px">
+        <div style="flex: 1; font-size: 14px">{{r.name}}</div>
+        <div style="font-family: 'Roboto Mono', monospace; font-size: 14px">{{r.val}}</div>
+        <button aria-label="Пояснення" style="width: 26px; height: 26px; border: 0; border-radius: 50%; background: #1E88E5; color: #FFFFFF; font: italic 700 14px Georgia, serif">i</button>
+      </div>
+    </sc-for>
+    <div style="display: flex; justify-content: flex-end; margin-top: 4px">
+      <button style="height: 40px; border: 0; background: transparent; color: #3A5F95; font: 500 15px Roboto, sans-serif; letter-spacing: 0.5px">ЗАКРИТИ</button>
+    </div>
+  </div>
+  <div style="position: absolute; left: 34px; right: 34px; top: 420px; background: #FFFFFF; border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,0.35); padding: 16px 18px 6px; display: flex; flex-direction: column; gap: 8px">
+    <div style="font-size: 18px; font-weight: 500">ⓘ LTFT, %</div>
+    <div style="font-size: 14px; line-height: 1.4"><b>LTFT, %</b> — Довга корекція палива — постійна поправка. Норма ±10 %. У цього авто ~+28 %: блок постійно доливає паливо, суміш бідна (підсос повітря, тиск палива тощо).</div>
+    <div style="display: flex; justify-content: flex-end">
+      <button style="height: 40px; border: 0; background: transparent; color: #3A5F95; font: 500 15px Roboto, sans-serif">ЗРОЗУМІЛО</button>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+return { rows: [
+{ name: 'Оберти, об/хв', val: '812' },
+{ name: 'Швидкість, км/год', val: '0' },
+{ name: 'Навантаження, %', val: '27.1' },
+{ name: 'Дросель, %', val: '13.7' },
+{ name: 'Команда дроселя, %', val: '3.1' },
+{ name: 'Тиск наддуву (MAP), кПа', val: '100' },
+{ name: 'УОЗ, °', val: '9.5' },
+{ name: 'STFT, %', val: '+2.3' },
+{ name: 'LTFT, %', val: '+28.1' },
+{ name: 'Лямбда (λ)', val: '1.002' },
+{ name: 'Команда лямбди', val: '1.000' },
+{ name: 'Продувка адсорбера, %', val: '0.0' },
+{ name: 'Паливна система', val: '2' },
+{ name: 'ОР, °C', val: '86' },
+{ name: 'Повітря на впуску, °C', val: '7' },
+{ name: 'Атм. тиск, кПа', val: '101' },
+{ name: 'Пальне, %', val: '54.1' },
+{ name: 'Напруга ЕБУ, В', val: '14.2' },
+{ name: 'Бортмережа, В', val: '14.3' }
+] };
+}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Мапа — меню</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #3A3D42; font-family: Roboto, sans-serif; color: #1C1B1F; padding: 16px; display: flex; flex-direction: column; justify-content: center">
+  <div style="background: #F3F2F7; border-radius: 6px; padding: 18px 20px 16px; display: flex; flex-direction: column; gap: 8px">
+    <button style="min-height: 56px; border: 0; border-radius: 20px; background: #5A5A5A; color: #FFFFFF; font: 400 16px Roboto, sans-serif; text-align: left; padding: 10px 18px">Легенда</button>
+    <button style="min-height: 56px; border: 0; border-radius: 20px; background: #1565C0; color: #FFFFFF; font: 400 16px Roboto, sans-serif; text-align: left; padding: 10px 18px; white-space: pre-line">Інформація: GPS, позиція, ліміт
+(поточні значення і пояснення)</button>
+    <button style="min-height: 56px; border: 0; border-radius: 20px; background: #5A5A5A; color: #FFFFFF; font: 400 16px Roboto, sans-serif; text-align: left; padding: 10px 18px; white-space: pre-line">Скинути GPS
+(якщо позиція не відновилась після глушіння / підміни)</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

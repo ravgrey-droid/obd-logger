@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Карти лімітів</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #77767C; font-family: Roboto, sans-serif; color: #1C1B1F; padding: 16px; display: flex; flex-direction: column; justify-content: center">
+  <div style="background: #F3F2F7; border-radius: 6px; padding: 20px 18px 8px; display: flex; flex-direction: column; gap: 10px">
+    <h2 style="margin: 0 0 4px; font-size: 22px; font-weight: 500">Карти лімітів</h2>
+    <button style="min-height: 56px; border: 0; border-radius: 20px; background: #2E7D32; color: #FFFFFF; font: 400 15px Roboto, sans-serif; text-align: left; padding: 10px 18px; white-space: pre-line">Дніпропетровська обл. (~1 МБ)
+завантажена 30.11.2026 · оновити</button>
+    <button style="min-height: 56px; border: 0; border-radius: 20px; background: #5A5A5A; color: #FFFFFF; font: 400 15px Roboto, sans-serif; text-align: left; padding: 10px 18px; white-space: pre-line">Україна (~19 МБ)
+завантажити</button>
+    <div role="separator" style="height: 1px; background: #B9B8BE; margin: 4px 6px"></div>
+    <button style="min-height: 56px; border: 0; border-radius: 20px; background: #C62828; color: #FFFFFF; font: 400 15px Roboto, sans-serif; text-align: left; padding: 10px 18px; white-space: pre-line">Видалити карту
+(Дніпропетровська обл.)</button>
+    <div style="display: flex; justify-content: flex-end">
+      <button style="height: 40px; border: 0; background: transparent; color: #3A5F95; font: 500 15px Roboto, sans-serif">НАЗАД</button>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

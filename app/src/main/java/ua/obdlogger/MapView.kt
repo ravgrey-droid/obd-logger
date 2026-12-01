@@ -124,30 +124,59 @@ class MapView(ctx: Context) : View(ctx) {
     private val bufN = IntArray(styles)
 
     companion object {
-        // Колір за лімітом (лише коли ліміт з карти); 0 — без ліміту на карті.
+        // 4 градації ліміту (макет «7a. Легенда», зб. 19). Дороги без ліміту на карті — за правилом ПДР.
         private val COLORS = intArrayOf(
-            0xFF555B66.toInt(), // правило ПДР / невідомо
-            0xFFB388FF.toInt(), // ≤ 30
-            0xFF4FC3F7.toInt(), // 40
-            0xFF66BB6A.toInt(), // 50
-            0xFFFFEE58.toInt(), // 60–70
-            0xFFFFA726.toInt(), // 80–90
-            0xFFEF5350.toInt(), // 100–110
-            0xFFEC407A.toInt(), // ≥ 120
+            0xFF66BB6A.toInt(), // до 50
+            0xFFFFEE58.toInt(), // 70
+            0xFFFFA726.toInt(), // 90
+            0xFFEF5350.toInt(), // 110 і більше
         )
-        fun colorIdx(lim: Int, src: Int): Int = when {
-            src == 0 || lim <= 0 -> 0
-            lim <= 30 -> 1; lim <= 40 -> 2; lim <= 50 -> 3; lim <= 70 -> 4
-            lim <= 90 -> 5; lim <= 110 -> 6; else -> 7
-        }
-        /** Легенда для підпису під мапою. */
-        val LEGEND = listOf("≤30" to 1, "40" to 2, "50" to 3, "60–70" to 4, "80–90" to 5, "100–110" to 6, "130" to 7, "правило" to 0)
+        fun colorIdx(lim: Int): Int = when { lim <= 50 -> 0; lim <= 70 -> 1; lim <= 90 -> 2; else -> 3 }
+        val LEGEND = listOf("до 50 км/год" to 0, "70 км/год" to 1, "90 км/год" to 2, "110 км/год і більше" to 3)
+        /** Кнопки масштабу: ширина екрана ≈ стільки метрів. */
+        val ZOOMS = intArrayOf(200, 500, 2000)
         fun legendColor(i: Int) = COLORS[i]
+    }
+
+    /** Активна кнопка масштабу (індекс у ZOOMS) або -1 — масштаб змінено пальцями. */
+    var zoomPreset = 1
+        private set
+    var onZoomPresetChanged: (() -> Unit)? = null
+    fun setZoomPreset(i: Int) {
+        zoomPreset = i
+        if (width > 0) mpp = (ZOOMS[i].toDouble() / width).coerceIn(0.1, 20.0)
+        onZoomPresetChanged?.invoke(); invalidate()
+    }
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        if (zoomPreset >= 0 && w > 0) mpp = (ZOOMS[zoomPreset].toDouble() / w).coerceIn(0.1, 20.0)
+    }
+
+    // Ліміт для кольору дороги: з карти, а без нього — за правилом ПДР (кеш по дорогах).
+    private var effData: SpeedMap.Data? = null
+    private var eff = ByteArray(0)
+    private fun effLimit(d: SpeedMap.Data, r: Int): Int {
+        if (effData !== d) { effData = d; eff = ByteArray(d.cls.size) }
+        val c = eff[r].toInt() and 0xFF
+        if (c != 0) return c
+        val lim = d.lim[r].toInt() and 0xFF
+        val v = if (lim > 0 && d.src[r].toInt() != 0) lim else when (d.cls[r].toInt()) {
+            1, 2 -> 130
+            13 -> 20
+            else -> {
+                val p = (d.start[r] + d.start[r + 1]) / 2
+                if (SpeedMap.inSettlement(d, d.lat[p], d.lon[p])) 50 else 90
+            }
+        }
+        eff[r] = v.toByte()
+        return v
     }
 
     private val scaleDet = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(det: ScaleGestureDetector): Boolean {
-            mpp = (mpp / det.scaleFactor).coerceIn(0.5, 20.0); invalidate(); return true
+            mpp = (mpp / det.scaleFactor).coerceIn(0.1, 20.0)
+            if (zoomPreset != -1) { zoomPreset = -1; onZoomPresetChanged?.invoke() }
+            invalidate(); return true
         }
     })
     private var lastX = 0f; private var lastY = 0f; private var dragging = false
@@ -253,7 +282,7 @@ class MapView(ctx: Context) : View(ctx) {
                 val cls = d.cls[ri].toInt()
                 val wIdx = when { cls <= 6 -> 2; cls <= 10 -> 1; else -> 0 }
                 style = if (!showMinor && wIdx == 0) -1
-                    else wIdx * COLORS.size + colorIdx(d.lim[ri].toInt() and 0xFF, d.src[ri].toInt())
+                    else wIdx * COLORS.size + colorIdx(effLimit(d, ri))
             }
             if (style < 0) return@forSegments
             var a = buf[style]; var n = bufN[style]

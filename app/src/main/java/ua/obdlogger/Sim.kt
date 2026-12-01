@@ -150,6 +150,7 @@ object Sim {
             lim = r.limit
             LoggerState.limit = r.limit; LoggerState.limitSrc = r.src
             val c = SpeedMap.cameraAhead(d, lat, lon, head)
+            if (c != null) CamAlert.update(c.first, c.second)
             LoggerState.camDist = c?.second?.toInt() ?: -1
             LoggerState.camLimit = c?.first?.limit ?: 0
         } else {

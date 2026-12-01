@@ -40,7 +40,6 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
     private var lastSave = 0L
     @Volatile private var writer: GpsWriter? = null
     private var lastRoad = -1
-    private var beepedCam: SpeedMap.Cam? = null
     private var running = false
 
     // Останні фікси (головний потік).
@@ -297,7 +296,7 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
                 val c = SpeedMap.cameraAhead(d, o.lat, o.lon, o.heading)
                 if (c != null) {
                     camD = c.second.toInt(); camL = c.first.limit
-                    if (c.second < 300 && beepedCam !== c.first) { beepedCam = c.first; beep() }
+                    CamAlert.update(c.first, c.second)
                 }
             }
         }
@@ -367,5 +366,28 @@ object TestGps {
         val x = g ?: return
         g = null
         x.stop()
+    }
+}
+
+/**
+ * Звук камери (зб. 19): короткий сигнал, коли камера попереду з'являється (≤ 800 м),
+ * і подвійний — за 300 м. Для кожної камери — по разу.
+ */
+object CamAlert {
+    private var far: SpeedMap.Cam? = null
+    private var near: SpeedMap.Cam? = null
+    private val h = android.os.Handler(android.os.Looper.getMainLooper())
+
+    fun update(cam: SpeedMap.Cam, dist: Double) {
+        if (dist <= 800 && far !== cam) { far = cam; tone(1) }
+        if (dist < 300 && near !== cam) { near = cam; far = cam; tone(2) }
+    }
+
+    private fun tone(times: Int) {
+        try {
+            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90)
+            for (i in 0 until times) h.postDelayed({ tg.startTone(ToneGenerator.TONE_PROP_BEEP, 200) }, i * 350L)
+            h.postDelayed({ tg.release() }, times * 350L + 600)
+        } catch (_: Exception) {}
     }
 }
