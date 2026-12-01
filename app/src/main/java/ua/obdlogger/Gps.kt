@@ -81,6 +81,7 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
 
     // Автоскидання A-GPS (лише з «Захистом від глушіння»): якщо після глушіння/підміни приймач «застряг».
     private var noFixSince = 0L
+    private var noFixAnySince = 0L
     private var spoofSince = 0L
     private var lastReset = 0L
     private var resetNote = ""
@@ -187,14 +188,18 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
         LoggerState.gpsAcc = acc
     }
 
-    /** Запам'ятати місце і напрямок (для старту наступної поїздки без GPS). */
+    /**
+     * Запам'ятати місце і напрямок (для старту наступної поїздки без GPS).
+     * Лише з руху авто (OBD-швидкість > 5): після зупинки телефон могли винести з авто —
+     * зб. 21: 01.12 збереглися місце і курс пішохода (190°), а авто стояло курсом 123°.
+     */
     private fun saveParked(force: Boolean) {
         lastSave = System.currentTimeMillis()
-        val la = nav.lat; val lo = nav.lon; val h = nav.heading
-        if (la.isNaN() || h.isNaN() || nav.errM > 50) return
-        if (!force && LoggerState.posSrc != "gps" && LoggerState.posSrc != "dr") return
+        val la = driveLat; val lo = driveLon; val h = driveHead
+        if (la.isNaN() || h.isNaN()) return
         prefs.parked = Triple(la, lo, h)
     }
+    private var driveLat = Double.NaN; private var driveLon = Double.NaN; private var driveHead = Double.NaN
 
     // ---------------- датчики ----------------
 
@@ -247,6 +252,9 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
         val o = nav.tick(now, fix, obd, dH, turning, net, SpeedMap.data)
 
         LoggerState.posSrc = o.src
+        // Останнє місце і курс, коли авто їхало (> 5 км/год) — це і є стоянка; після зупинки не оновлюємо.
+        if (!obd.isNaN() && obd > 5 && (o.src == "gps" || o.src == "dr") && o.errM <= 50 &&
+            !o.lat.isNaN() && !o.heading.isNaN()) { driveLat = o.lat; driveLon = o.lon; driveHead = o.heading }
         if (now - lastSave > 10_000) saveParked(force = false)
         LoggerState.posLat = o.lat
         LoggerState.posLon = o.lon
@@ -264,20 +272,25 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
             (if (!cn0Avg.isNaN()) String.format(Locale.US, ", сигнал %.0f дБ", cn0Avg) else "") else ""
         // Ознака глушіння: супутники видно, але сигнал слабкий і фіксу немає.
         val jam = !gpsAlive && satView > 0 && !cn0Avg.isNaN() && cn0Avg < 22
+        // Ознака підміни (зб. 21, поїздка 01.12): супутників багато і сигнал сильний, а фіксу немає довше хвилини.
+        val strongNoFix = !gpsAlive && satView >= 8 && !cn0Avg.isNaN() && cn0Avg >= 35 &&
+            noFixAnySince > 0 && now - noFixAnySince > 60_000L
+        noFixAnySince = if (gpsAlive) 0L else if (noFixAnySince == 0L) now else noFixAnySince
         LoggerState.gpsStatus = when {
             lf == null && !gpsAlive -> "GPS: чекаю супутники"
             !gpsAlive -> "GPS: немає сигналу"
             lf!!.acc.isNaN() -> "GPS: є сигнал"
             else -> String.format(Locale.US, "GPS: ±%.0f м", lf.acc)
-        } + sats + (if (jam) " · схоже на глушіння" else "")
+        } + sats + (if (jam) " · схоже на глушіння" else if (strongNoFix) " · сильний сигнал без фіксу — схоже на підміну" else "")
 
         // Автоскидання A-GPS: немає фіксу ≥ 3 хв на ходу або «підміна» ≥ 3 хв; не частіше ніж раз на 10 хв.
         if (dr) {
             val moving = !obd.isNaN() && obd > 10
-            noFixSince = if (gpsAlive || !moving) 0L else if (noFixSince == 0L) now else noFixSince
+            // Зупинки (світлофор, затор) лічильник не обнуляють — лише фікс (зб. 21: у місті 3 хв поспіль на ходу не набиралось).
+            noFixSince = if (gpsAlive) 0L else if (noFixSince == 0L && moving) now else noFixSince
             spoofSince = if (!o.spoof) 0L else if (spoofSince == 0L) now else spoofSince
             if (now - lastReset > 10 * 60_000L) {
-                if (noFixSince > 0 && now - noFixSince > 3 * 60_000L) { resetAgps("немає фіксу 3 хв"); noFixSince = 0L }
+                if (noFixSince > 0 && moving && now - noFixSince > 3 * 60_000L) { resetAgps("немає фіксу 3 хв"); noFixSince = 0L }
                 else if (spoofSince > 0 && now - spoofSince > 3 * 60_000L) { resetAgps("підміна 3 хв"); spoofSince = 0L }
             }
         }

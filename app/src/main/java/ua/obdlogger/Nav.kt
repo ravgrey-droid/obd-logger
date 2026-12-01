@@ -50,6 +50,9 @@ class Nav(private val drEnabled: Boolean) {
     }
 
     private var lastTick = 0L
+    private var lastNetT = 0L
+    /** Скільки разів розрахунок переносили на позицію мережі (для журналу). */
+    var netJumps = 0; private set
     private var lastGood = 0L
     private var bad = 0
     private var good = 0
@@ -63,6 +66,8 @@ class Nav(private val drEnabled: Boolean) {
         fun signedDiff(a: Double, b: Double): Double = ((b - a + 540) % 360) - 180
         const val MAX_ERR = 400.0
         const val MAX_DR_MS = 30 * 60_000L
+        const val NET_USE_ACC = 150.0      // мережа точніша за це — звіряємо з нею розрахунок
+        const val NET_RESTART_ACC = 60.0   // з такої — відновлюємо втрачену позицію
     }
 
     /**
@@ -129,16 +134,40 @@ class Nav(private val drEnabled: Boolean) {
         }
 
         // 3. Рахування шляху.
-        if (known && !obd.isNaN() && t - lastGood < MAX_DR_MS) {
+        // Втрачену позицію (похибка > 400 м) відновлюємо з мережі, якщо вона точна, а курс відомий (гіроскоп веде його далі).
+        if (lat.isNaN() && !heading.isNaN() && net != null && net.acc <= NET_RESTART_ACC && t - net.t < 10_000) {
+            lat = net.lat; lon = net.lon; errM = net.acc; lastGood = t
+        }
+        val knownNow = !lat.isNaN() && !heading.isNaN()
+        if (knownNow && !obd.isNaN() && t - lastGood < MAX_DR_MS) {
             errM += 0.03 * moved + (if (moved > 0) 0.3 else 0.0)
             val snap = map?.let { SpeedMap.snapToRoad(it, lat, lon, heading, 20.0 + minOf(errM, 40.0), 35.0) }
             if (snap != null) {
                 lat = snap.lat; lon = snap.lon
                 if (!turning) heading = (heading + 0.3 * signedDiff(heading, snap.bearing) + 360) % 360
             } else errM += 0.1 * moved
+            // Звірка з мережею (зб. 21): розрахунок не може бути далі від мережі, ніж їхні похибки разом.
+            if (net != null && net.t != lastNetT && net.acc <= NET_USE_ACC) {
+                lastNetT = net.t
+                val age = (t - net.t) / 1000.0
+                val netAcc = net.acc + (if (obd.isNaN()) 0.0 else obd / 3.6 * age)   // мережа могла відстати
+                val dn = dist(lat, lon, net.lat, net.lon)
+                if (dn > netAcc + errM + 30) {
+                    // Розрахунок «заблукав» — переносимо на позицію мережі.
+                    lat = net.lat; lon = net.lon; errM = netAcc; lastGood = t
+                    netJumps++
+                    if (note.isEmpty()) note = "розрахунок перенесено за мережею"
+                } else if (errM > netAcc * 0.7) {
+                    // Похибки порівнянні — зважене підтягування до мережі.
+                    val k = 0.5 * errM * errM / (errM * errM + netAcc * netAcc)
+                    lat += k * (net.lat - lat); lon += k * (net.lon - lon)
+                    errM = maxOf(errM * (1 - k), netAcc * 0.6)
+                    lastGood = t
+                }
+            }
             if (errM <= MAX_ERR) return Out(lat, lon, "dr", errM, heading, note, fix, spoof)
         }
-        // Позицію втрачено.
+        // Позицію втрачено (курс лишаємо — гіроскоп веде його далі).
         if (t - lastGood >= MAX_DR_MS || errM > MAX_ERR) { lat = Double.NaN; lon = Double.NaN }
         if (net != null && net.acc <= 500) {
             return Out(net.lat, net.lon, "net", net.acc, Double.NaN, note, fix, spoof)

@@ -299,10 +299,15 @@ object SpeedMap {
                 val dx = bx - ax; val dy = by - ay
                 val l2 = dx * dx + dy * dy
                 if (l2 < 1.0) continue
-                val t = (-(ax * dx + ay * dy) / l2).coerceIn(0.0, 1.0)
+                val tr = -(ax * dx + ay * dy) / l2
+                val t = tr.coerceIn(0.0, 1.0)
                 val px = ax + t * dx; val py = ay + t * dy
                 val dist = hypot(px, py)
                 if (dist > maxM) continue
+                // Точка за кінцем відрізка (тупик, край дороги на карті) — не «прилипати» до кінця:
+                // інакше позиція завмирає на місці, поки авто їде (зб. 21, поїздка 01.12).
+                val overM = (if (tr < 0) -tr else if (tr > 1) tr - 1 else 0.0) * sqrt(l2)
+                if (overM > 3.0) continue
                 val segB = (Math.toDegrees(atan2(dx, dy)) + 360) % 360
                 val fwd = angleDiff(segB, course); val back = angleDiff((segB + 180) % 360, course)
                 val ang = minOf(fwd, back)
