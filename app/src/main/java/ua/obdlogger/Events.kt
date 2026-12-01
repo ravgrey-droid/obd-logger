@@ -108,13 +108,16 @@ object Events {
      * потім усі події позначаються надісланими (список «Події» стає порожнім).
      * Надіслані старші за 14 днів видаляються зовсім — їхні архіви вже готові.
      */
-    fun markExported(ctx: Context) {
-        val days = load(ctx).filter { !it.exported }.map { dayKey(it.t) to it.t }.distinctBy { it.first }
+    fun markExported(ctx: Context, onlyDay: String? = null) {
+        // onlyDay — «yyyy-MM-dd»: лише події цього дня; null — усі.
+        val key = onlyDay?.replace("-", "")
+        val days = load(ctx).filter { !it.exported && (key == null || dayKey(it.t) == key) }
+            .map { dayKey(it.t) to it.t }.distinctBy { it.first }
         for ((_, t) in days) exportDay(ctx, t)
         synchronized(lock) {
             val cutoff = System.currentTimeMillis() - 14L * 24 * 3600 * 1000
             val list = load(ctx).filter { !(it.exported && it.t < cutoff) }
-            list.forEach { it.exported = true }
+            list.forEach { if (key == null || dayKey(it.t) == key) it.exported = true }
             save(ctx, list)
         }
         LoggerState.filesVersion++

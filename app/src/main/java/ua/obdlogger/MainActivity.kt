@@ -281,7 +281,7 @@ class MainActivity : Activity() {
         root.addView(resView)
 
         // 7. Експорт.
-        root.addView(button("Надіслати архів логів") { shareArchive() })
+        root.addView(button("Експорт логів") { shareArchive() })
 
         setContentView(vScroll(root))
     }
@@ -806,18 +806,71 @@ class MainActivity : Activity() {
     // ---------------- Експорт ----------------
 
     /** Спершу — опис усіх подій; потім події й поточний шматок в архів, і «Поділитися». */
+    /** «Надіслати архів логів»: останній архів або архів за вибрану дату. */
     private fun shareArchive() {
-        eventsDialog(onlyUndescribed = true) { doShare() }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(20), px(8), px(20), px(8)) }
+        val dlg = AlertDialog.Builder(this).setTitle("Експорт логів").setView(list)
+            .setNegativeButton("Скасувати", null).create()
+        list.addView(roundItem("Останній архів\n(сьогоднішній, з поточною поїздкою)", 0xFF1565C0.toInt()) {
+            dlg.dismiss()
+            eventsDialog(onlyUndescribed = true) { doShare(null) }
+        })
+        list.addView(roundItem("Архів за дату…", 0xFF5A5A5A.toInt()) { dlg.dismiss(); pickArchive() })
+        dlg.show()
     }
 
-    private fun doShare() {
+    /** Список наявних архівів днів (новіші зверху) — натискання надсилає вибраний. */
+    private fun pickArchive() {
+        Thread {
+            val items = store.list().filter { it.name.startsWith("obd_") && it.name.endsWith(".zip") }
+                .sortedByDescending { it.name }
+            runOnUiThread {
+                if (items.isEmpty()) { toast("Архівів ще немає"); return@runOnUiThread }
+                val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(20), px(8), px(20), px(8)) }
+                val dlg = AlertDialog.Builder(this).setTitle("Архів за дату").setView(vScroll(box))
+                    .setNegativeButton("Скасувати", null).create()
+                val inFmt = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                val outFmt = java.text.SimpleDateFormat("d MMMM yyyy, EEEE", Locale("uk"))
+                for (f in items) {
+                    val ds = f.name.removePrefix("obd_").removeSuffix(".zip")
+                    val date = try { inFmt.parse(ds) } catch (_: Exception) { null }
+                    val label = (date?.let { outFmt.format(it) } ?: ds) +
+                        String.format(Locale.US, "\n%.2f МБ", f.size / 1e6)
+                    box.addView(roundItem(label, 0xFF5A5A5A.toInt()) { dlg.dismiss(); doShare(ds) })
+                }
+                dlg.show()
+            }
+        }.start()
+    }
+
+    private fun roundItem(text: String, color: Int, onClick: () -> Unit) = Button(this).apply {
+        this.text = text; isAllCaps = false; textSize = 16f
+        gravity = Gravity.CENTER_VERTICAL or Gravity.START
+        setPadding(px(18), px(10), px(18), px(10)); minHeight = px(56)
+        setTextColor(0xFFFFFFFF.toInt()); stateListAnimator = null
+        background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = px(20).toFloat(); setColor(color) }
+        setOnClickListener { onClick() }
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = px(8) }
+    }
+
+    /** date = null — останній архів (з поточною поїздкою і очищенням списку подій); інакше «yyyy-MM-dd». */
+    private fun doShare(date: String?) {
         toast("Готую архів…")
         Thread {
-            Events.exportDay(applicationContext, System.currentTimeMillis())
-            store.snapshotCurrent()
-            val f = store.latestArchive()
-            // Події вже в архіві — список «Події» починається з нуля.
-            if (f != null) Events.markExported(applicationContext)
+            val today = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
+            val f: FileItem?
+            if (date == null || date == today) {
+                Events.exportDay(applicationContext, System.currentTimeMillis())
+                store.snapshotCurrent()
+                f = if (date == null) store.latestArchive() else store.list().firstOrNull { it.name == "obd_$date.zip" }
+            } else {
+                val t = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date)!!.time + 12 * 3600_000L
+                Events.exportDay(applicationContext, t)
+                f = store.list().firstOrNull { it.name == "obd_$date.zip" }
+            }
+            // Події вже в архіві: «Останній» — список «Події» з нуля; за дату — прибираються події цього дня.
+            if (f != null) Events.markExported(applicationContext, if (date == null) null else date)
             runOnUiThread {
                 if (f == null) { toast("Логів ще немає"); return@runOnUiThread }
                 val i = Intent(Intent.ACTION_SEND)
