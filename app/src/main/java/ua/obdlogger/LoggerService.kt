@@ -29,6 +29,7 @@ class LoggerService : Service() {
         const val ACTION_START = "ua.obdlogger.START"
         const val ACTION_STOP = "ua.obdlogger.STOP"
         const val ACTION_MARK = "ua.obdlogger.MARK"
+        const val ACTION_EXIT = "ua.obdlogger.EXIT"
 
         private const val CH_STATUS = "status"
         private const val NOTIF_ID = 1
@@ -70,6 +71,11 @@ class LoggerService : Service() {
             try { nm.notify(NOTIF_ID, n) } catch (_: Exception) {}
         }
 
+        /** «Вийти з застосунку»: зупинити все, прибрати шторку і завершити процес. */
+        fun exit(ctx: Context) {
+            ctx.startService(Intent(ctx, LoggerService::class.java).setAction(ACTION_EXIT))
+        }
+
         fun stop(ctx: Context) {
             ctx.startService(Intent(ctx, LoggerService::class.java).setAction(ACTION_STOP))
         }
@@ -107,6 +113,20 @@ class LoggerService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
+        if (action == ACTION_EXIT) {
+            prefs.enabled = false
+            prefs.exited = true
+            val w = worker
+            shutdown(idle = false)
+            Thread {
+                // Дати запису дописати поточну частину в архів дня, потім прибрати все і завершити процес.
+                try { w?.join(8000) } catch (_: Exception) {}
+                try { getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID) } catch (_: Exception) {}
+                try { Voice.shutdown() } catch (_: Exception) {}
+                android.os.Process.killProcess(android.os.Process.myPid())
+            }.start()
+            return START_NOT_STICKY
+        }
         if (action == ACTION_STOP) {
             prefs.enabled = false
             shutdown()
@@ -154,7 +174,7 @@ class LoggerService : Service() {
         }
     }
 
-    private fun shutdown() {
+    private fun shutdown(idle: Boolean = true) {
         running = false
         worker?.interrupt()
         closeSocket()
@@ -165,7 +185,7 @@ class LoggerService : Service() {
         LoggerState.live = ""
         LoggerState.hz = 0.0
         stopForeground(STOP_FOREGROUND_REMOVE)
-        showIdle(this)
+        if (idle) showIdle(this)
         stopSelf()
     }
 

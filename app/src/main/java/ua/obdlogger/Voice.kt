@@ -55,6 +55,13 @@ object Voice {
         }
     }
 
+    /** Звільнити синтез мовлення (вихід з застосунку). */
+    fun shutdown() {
+        val t = tts
+        tts = null; ready = false
+        try { t?.stop(); t?.shutdown() } catch (_: Exception) {}
+    }
+
     /** Сказати фразу; якщо голосу немає — гучний подвійний сигнал. */
     fun say(text: String) {
         val t = tts

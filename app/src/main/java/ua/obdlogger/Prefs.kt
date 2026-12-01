@@ -13,6 +13,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("enabled", false)
         set(v) = sp.edit().putBoolean("enabled", v).apply()
 
+    /** Вийшли кнопкою «Вийти з застосунку»: після перезавантаження нічого не запускати і не показувати. */
+    var exited: Boolean
+        get() = sp.getBoolean("exited", false)
+        set(v) = sp.edit().putBoolean("exited", v).apply()
+
     var intervalMs: Int
         get() = sp.getInt("interval", 500)
         set(v) = sp.edit().putInt("interval", v.coerceIn(0, 5000)).apply()

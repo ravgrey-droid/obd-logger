@@ -80,6 +80,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         Voice.init(this)
         prefs = Prefs(this)
+        prefs.exited = false   // застосунок відкрили — після «Вийти» знову працює як завжди
         ResMon.start(this)
         store = LogStore(this)
         updateMapInfo()
@@ -120,6 +121,33 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         handler.removeCallbacks(tick)
+    }
+
+    /** «Вийти з застосунку» — завжди з підтвердженням (макет 2c). */
+    private fun exitDialog() {
+        val msg = buildString {
+            append("Буде зупинено все: запис, Bluetooth, GPS, тестовий режим; сповіщення зникне зі шторки.")
+            if (LoggerState.running) append("\n\nЙде запис поїздки — поточна частина збережеться в архів дня.")
+            append("\n\nПісля виходу логер сам не запуститься (і після перезавантаження телефона) — перед поїздкою відкрийте застосунок і натисніть «Старт».")
+        }
+        val d = AlertDialog.Builder(this)
+            .setTitle("Вийти з застосунку?")
+            .setMessage(msg)
+            .setNegativeButton("Скасувати", null)
+            .setPositiveButton("Вийти") { _, _ -> doExit() }
+            .create()
+        d.setOnShowListener { d.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(0xFFC62828.toInt()) }
+        d.show()
+    }
+
+    private fun doExit() {
+        try { Sim.stop() } catch (_: Exception) {}
+        try { TestGps.stop() } catch (_: Exception) {}
+        prefs.enabled = false
+        prefs.exited = true
+        handler.removeCallbacksAndMessages(null)
+        LoggerService.exit(this)
+        finishAndRemoveTask()
     }
 
     /** Межі підсвітки відносно ліміту: два перемикачі чисел 0…40 км/год. */
@@ -529,6 +557,8 @@ class MainActivity : Activity() {
             },
             SEP,
             Triple("Межі підсвітки: жовтий +${prefs.warnYellow}, червоний +${prefs.warnRed} км/год\n(напр. ліміт 50 → ${50 + prefs.warnYellow} / ${50 + prefs.warnRed})", GREY) { warnDialog() },
+            SEP,
+            Triple("⏻  Вийти з застосунку\n(зупинити все — не садить батарею)", 0xFFC62828.toInt()) { exitDialog() },
         )
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
