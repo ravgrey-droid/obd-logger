@@ -698,7 +698,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshEventsButton() {
-        val list = Events.load(this)
+        val list = Events.visible(this)
         val undescribed = list.count { !it.described }
         eventsBtn.text = when {
             list.isEmpty() -> "Події: немає"
@@ -723,7 +723,7 @@ class MainActivity : Activity() {
      * коли неописаних не лишилось, викликається onDone.
      */
     private fun eventsDialog(onlyUndescribed: Boolean, onDone: (() -> Unit)?) {
-        val all = Events.load(this).sortedByDescending { it.t }
+        val all = Events.visible(this).sortedByDescending { it.t }
         val list = if (onlyUndescribed) all.filter { !it.described } else all
         if (onlyUndescribed && list.isEmpty()) { onDone?.invoke(); return }
 
@@ -816,6 +816,8 @@ class MainActivity : Activity() {
             Events.exportDay(applicationContext, System.currentTimeMillis())
             store.snapshotCurrent()
             val f = store.latestArchive()
+            // Події вже в архіві — список «Події» починається з нуля.
+            if (f != null) Events.markExported(applicationContext)
             runOnUiThread {
                 if (f == null) { toast("Логів ще немає"); return@runOnUiThread }
                 val i = Intent(Intent.ACTION_SEND)

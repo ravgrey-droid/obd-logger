@@ -20,6 +20,8 @@ class ProblemEvent(
     var timing: String = "",
     var note: String = "",
     var describedAt: Long = 0,
+    /** Уже надіслано в архіві — у списку «Події» не показується, але лишається в events_*.csv свого дня. */
+    var exported: Boolean = false,
 ) {
     val described get() = problem.isNotEmpty() || note.isNotEmpty()
 }
@@ -49,6 +51,7 @@ object Events {
                             o.getLong("id"), o.getLong("t"),
                             o.optString("problem"), o.optString("timing"),
                             o.optString("note"), o.optLong("describedAt"),
+                            o.optBoolean("exported", false),
                         )
                     )
                 }
@@ -65,6 +68,7 @@ object Events {
                     .put("id", e.id).put("t", e.t)
                     .put("problem", e.problem).put("timing", e.timing)
                     .put("note", e.note).put("describedAt", e.describedAt)
+                    .put("exported", e.exported)
             )
         }
         file(ctx).writeText(arr.toString())
@@ -94,6 +98,26 @@ object Events {
         }
         LoggerState.filesVersion++
         Thread { exportDay(ctx.applicationContext, e.t) }.start()
+    }
+
+    /** Події для списку «Події» (ще не надіслані). */
+    fun visible(ctx: Context): List<ProblemEvent> = load(ctx).filter { !it.exported }
+
+    /**
+     * Після експорту: спершу кожен день, де є неекспортовані події, ще раз пишеться у свій архів,
+     * потім усі події позначаються надісланими (список «Події» стає порожнім).
+     * Надіслані старші за 14 днів видаляються зовсім — їхні архіви вже готові.
+     */
+    fun markExported(ctx: Context) {
+        val days = load(ctx).filter { !it.exported }.map { dayKey(it.t) to it.t }.distinctBy { it.first }
+        for ((_, t) in days) exportDay(ctx, t)
+        synchronized(lock) {
+            val cutoff = System.currentTimeMillis() - 14L * 24 * 3600 * 1000
+            val list = load(ctx).filter { !(it.exported && it.t < cutoff) }
+            list.forEach { it.exported = true }
+            save(ctx, list)
+        }
+        LoggerState.filesVersion++
     }
 
     private fun dayKey(t: Long) = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(t))
