@@ -482,9 +482,9 @@ class MainActivity : Activity() {
         val map = prefs.mapRegion
         val GREY = 0xFF5A5A5A.toInt(); val GREEN = 0xFF2E7D32.toInt(); val RED = 0xFFC62828.toInt()
         choiceDialog("Карти лімітів", listOf(
-            Triple("Дніпропетровська обл. (~1 МБ)\n" + if (map == REGION_DNIPRO) "завантажена ${mapDateStr()} · оновити" else "завантажити",
+            Triple("Дніпропетровська обл. (~1.6 МБ)\n" + if (map == REGION_DNIPRO) "завантажена ${mapDateStr()} · оновити" else "завантажити",
                 if (map == REGION_DNIPRO) GREEN else GREY) { downloadMap("dnipro_oblast", REGION_DNIPRO) },
-            Triple("Україна (~19 МБ)\n" + if (map == REGION_UA) "завантажена ${mapDateStr()} · оновити" else "завантажити",
+            Triple("Україна (~27 МБ)\n" + if (map == REGION_UA) "завантажена ${mapDateStr()} · оновити" else "завантажити",
                 if (map == REGION_UA) GREEN else GREY) { downloadMap("ukraine", REGION_UA) },
             null,
             Triple("Видалити карту" + if (map != null) "\n($map)" else "\n(не завантажена)",
