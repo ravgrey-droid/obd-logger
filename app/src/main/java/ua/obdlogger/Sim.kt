@@ -33,6 +33,7 @@ object Sim {
         Phase("перевищення +16 (жовтий)", 30.0) { lim -> lim + 16.0 },
         Phase("перевищення +20 (червоний)", 25.0) { lim -> lim + 20.0 },
         Phase("рух у межах ліміту", 30.0) { lim -> lim - 2.0 },
+        Phase("камера попереду + перевищення +20", 60.0) { lim -> lim + 20.0 },
         Phase("глушіння GPS (позиція — розрахунок)", 40.0) { lim -> lim - 3.0 },
         Phase("підміна GPS", 30.0) { lim -> lim - 3.0 },
         Phase("гальмування до зупинки", 15.0) { 0.0 },
@@ -53,9 +54,15 @@ object Sim {
 
     private fun idx(col: String) = Pids.all.indexOfFirst { it.col == col }
 
-    fun start() {
+    private var prefs: Prefs? = null
+    // Вигадана камера попереду (фаза «камера попереду»): відстань до неї зменшується з рухом.
+    private var fakeCam: SpeedMap.Cam? = null
+    private var fakeCamDist = 0.0
+
+    fun start(ctx: android.content.Context) {
         if (on) return
         on = true
+        prefs = Prefs(ctx.applicationContext)
         phase = 0; phaseT = 0.0; v = 0.0; t = 0.0; ect = 20.0; road = -1; errM = 0.0
         LoggerState.posLat.takeIf { !it.isNaN() }?.let { lat = it; lon = LoggerState.posLon }
         LoggerState.connected = true
@@ -102,8 +109,14 @@ object Sim {
         val p = phases[phase]
         if (phaseT >= p.sec && !(p.name.startsWith("гальмування") && v > 0.5)) {
             phase = (phase + 1) % phases.size; phaseT = 0.0
+            fakeCam = null
         }
         val ph = phases[phase]
+        val camPhase = ph.name.startsWith("камера")
+        if (camPhase && fakeCam == null) {
+            fakeCam = SpeedMap.Cam(lat, lon, LoggerState.limit.takeIf { it > 0 } ?: 50, null)
+            fakeCamDist = 900.0
+        }
         phaseName = ph.name
         val d = SpeedMap.data
 
@@ -158,6 +171,17 @@ object Sim {
             LoggerState.limitSrc = 3
             LoggerState.camDist = -1
         }
+
+        // Вигадана камера: наближаємось, проїжджаємо, далі зникає.
+        val fc = fakeCam
+        if (camPhase && fc != null) {
+            fakeCamDist -= dist
+            if (fakeCamDist > 0) {
+                LoggerState.camDist = fakeCamDist.toInt(); LoggerState.camLimit = fc.limit
+                CamAlert.update(fc, fakeCamDist)
+            } else LoggerState.camDist = -1
+        }
+        prefs?.let { SpeedAlert.update(it, v, LoggerState.limit) }
 
         engine(ph.name.startsWith("холостий"))
     }

@@ -477,7 +477,7 @@ class MainActivity : Activity() {
             Triple("Імітація поїздки\n(усе вигадане, без авто; логи не пишуться)", if (Sim.on) ORANGE else GREY) {
                 when {
                     LoggerState.running -> toast("Спершу зупиніть логер (Стоп)")
-                    else -> { TestGps.stop(); Sim.start(); toast("Імітація: авто «їде» дорогами з карти — холостий, рух, перевищення, глушіння і підміна GPS") }
+                    else -> { TestGps.stop(); Sim.start(this); toast("Імітація: авто «їде» дорогами з карти — холостий, рух, перевищення, камера, глушіння і підміна GPS") }
                 }
             },
             Triple("Справжній GPS телефона без авто\n(реальне місце, ліміти, камери; без OBD)", if (TestGps.on) ORANGE else GREY) {

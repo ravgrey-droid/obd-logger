@@ -304,6 +304,7 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
         LoggerState.limitSrc = src
         LoggerState.camDist = camD
         LoggerState.camLimit = camL
+        SpeedAlert.update(prefs, if (!obd.isNaN()) obd else fix?.speed ?: Double.NaN, lim)
 
         if (o.src == "" && fix == null && satView < 0 && resetNote.isEmpty()) return   // нічого писати
 
@@ -388,6 +389,42 @@ object CamAlert {
             val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90)
             for (i in 0 until times) h.postDelayed({ tg.startTone(ToneGenerator.TONE_PROP_BEEP, 200) }, i * 350L)
             h.postDelayed({ tg.release() }, times * 350L + 600)
+        } catch (_: Exception) {}
+    }
+}
+
+/**
+ * Звук перевищення (зб. 19), разом з «Підсвіткою відносно ліміту»:
+ * перша межа (жовта) — 1 короткий сигнал при вході;
+ * друга межа (червона) — 2 короткі сигнали одразу і далі кожні 10 с, поки триває.
+ * Вихід із рівня — коли швидкість опустилась на 3 км/год нижче межі.
+ */
+object SpeedAlert {
+    private var level = 0
+    private var lastRed = 0L
+    private val h = android.os.Handler(android.os.Looper.getMainLooper())
+
+    fun update(prefs: Prefs, speed: Double, limit: Int) {
+        if (!prefs.speedHighlight || speed.isNaN() || limit <= 0) { level = 0; return }
+        val y = limit + prefs.warnYellow; val r = limit + prefs.warnRed
+        val now = System.currentTimeMillis()
+        val newLevel = when {
+            speed >= r -> 2
+            level == 2 && speed >= r - 3 -> 2
+            speed >= y -> 1
+            level >= 1 && speed >= y - 3 -> 1
+            else -> 0
+        }
+        if (newLevel == 2 && (level != 2 || now - lastRed >= 10_000)) { lastRed = now; tone(2) }
+        else if (newLevel == 1 && level == 0) tone(1)
+        level = newLevel
+    }
+
+    private fun tone(times: Int) {
+        try {
+            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90)
+            for (i in 0 until times) h.postDelayed({ tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 150) }, i * 300L)
+            h.postDelayed({ tg.release() }, times * 300L + 500)
         } catch (_: Exception) {}
     }
 }
