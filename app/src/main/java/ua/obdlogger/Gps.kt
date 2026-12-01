@@ -121,6 +121,7 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
 
     @SuppressLint("MissingPermission")
     fun start() {
+        Voice.init(ctx)
         running = true
         try {
             lm?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper())
@@ -371,38 +372,29 @@ object TestGps {
 }
 
 /**
- * Звук камери (зб. 19): короткий сигнал, коли камера попереду з'являється (≤ 800 м),
- * і подвійний — за 300 м. Для кожної камери — по разу.
+ * Голос про камеру (зб. 20): «Попереду камера», коли камера з'являється (≤ 800 м),
+ * і «Камера близько» — за 300 м. Для кожної камери — по разу.
  */
 object CamAlert {
     private var far: SpeedMap.Cam? = null
     private var near: SpeedMap.Cam? = null
-    private val h = android.os.Handler(android.os.Looper.getMainLooper())
 
     fun update(cam: SpeedMap.Cam, dist: Double) {
-        if (dist <= 800 && far !== cam) { far = cam; tone(1) }
-        if (dist < 300 && near !== cam) { near = cam; far = cam; tone(2) }
-    }
-
-    private fun tone(times: Int) {
-        try {
-            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90)
-            for (i in 0 until times) h.postDelayed({ tg.startTone(ToneGenerator.TONE_PROP_BEEP, 200) }, i * 350L)
-            h.postDelayed({ tg.release() }, times * 350L + 600)
-        } catch (_: Exception) {}
+        if (dist < 300 && near !== cam) { near = cam; far = cam; Voice.say("Камера близько"); return }
+        if (dist <= 800 && far !== cam) { far = cam; Voice.say("Попереду камера") }
     }
 }
 
 /**
- * Звук перевищення (зб. 19), разом з «Підсвіткою відносно ліміту»:
- * перша межа (жовта) — 1 короткий сигнал при вході;
- * друга межа (червона) — 2 короткі сигнали одразу і далі кожні 10 с, поки триває.
+ * Звук перевищення (зб. 20), разом з «Підсвіткою відносно ліміту»:
+ * перша межа (жовта) — гучне «Біііп — Бііп» при вході;
+ * друга межа (червона) — голосом випадкова фраза одразу і далі кожні 10 с, поки триває
+ * (та сама фраза двічі поспіль не повторюється).
  * Вихід із рівня — коли швидкість опустилась на 3 км/год нижче межі.
  */
 object SpeedAlert {
     private var level = 0
     private var lastRed = 0L
-    private val h = android.os.Handler(android.os.Looper.getMainLooper())
 
     fun update(prefs: Prefs, speed: Double, limit: Int) {
         if (!prefs.speedHighlight || speed.isNaN() || limit <= 0) { level = 0; return }
@@ -415,17 +407,17 @@ object SpeedAlert {
             level >= 1 && speed >= y - 3 -> 1
             else -> 0
         }
-        if (newLevel == 2 && (level != 2 || now - lastRed >= 10_000)) { lastRed = now; tone(2) }
-        else if (newLevel == 1 && level == 0) tone(1)
+        if (newLevel == 2 && (level != 2 || now - lastRed >= 10_000)) { lastRed = now; Voice.say(phrase()) }
+        else if (newLevel == 1 && level == 0) Voice.beepTwice()
         level = newLevel
     }
 
-    private fun tone(times: Int) {
-        try {
-            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90)
-            // Довгий тон 500 мс (зб. 20: короткий було погано чути); між двома — пауза 250 мс.
-            for (i in 0 until times) h.postDelayed({ tg.startTone(ToneGenerator.TONE_DTMF_A, 500) }, i * 750L)
-            h.postDelayed({ tg.release() }, times * 750L + 500)
-        } catch (_: Exception) {}
+    private val PHRASES = listOf("Ой-йой", "Не треба", "Ай-яй-яй", "Пригальмуй", "Впевнені?")
+    private var last = -1
+    private fun phrase(): String {
+        var i = kotlin.random.Random.nextInt(PHRASES.size)
+        if (i == last) i = (i + 1 + kotlin.random.Random.nextInt(PHRASES.size - 1)) % PHRASES.size
+        last = i
+        return PHRASES[i]
     }
 }

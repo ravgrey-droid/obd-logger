@@ -64,6 +64,7 @@ object Sim {
     private var fakeCamDist = 0.0
 
     fun start(ctx: android.content.Context) {
+        Voice.init(ctx)
         if (on) return
         on = true
         paused = false

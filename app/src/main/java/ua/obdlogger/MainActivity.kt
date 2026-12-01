@@ -78,6 +78,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Voice.init(this)
         prefs = Prefs(this)
         ResMon.start(this)
         store = LogStore(this)

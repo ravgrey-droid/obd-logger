@@ -19,6 +19,13 @@
 
     <uses-feature android:name="android.hardware.bluetooth" android:required="true" />
 
+    <!-- Синтез мовлення (голосові оповіщення, зб. 20): на Android 11+ без цього сервіс TTS не видно. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:largeHeap="true"

@@ -230,6 +230,7 @@ class MapActivity : Activity() {
                 1 -> " (знак на карті)"; 2 -> " (зона на карті)"; 3 -> " (правило ПДР)"; 4 -> " (приблизно, мережа)"; else -> ""
             })
             if (LoggerState.camDist >= 0) append("\nКамера: ${LoggerState.camDist} м" + if (LoggerState.camLimit > 0) " · ${LoggerState.camLimit}" else "")
+            append("\nГолос: ").append(Voice.note.ifEmpty { "готується…" })
         }
         Hints.show(this, "GPS, позиція, ліміт",
             listOf("Зараз" to now) +
