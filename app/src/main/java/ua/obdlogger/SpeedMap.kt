@@ -42,6 +42,9 @@ object SpeedMap {
         private set
     @Volatile private var loading = false
 
+    /** Клас «service» (дворові проїзди, парковки): лише малюється на мапі. */
+    const val CLS_SERVICE = 14
+
     fun binFile(dir: File) = File(dir, "speedmap.bin")
     fun camsFile(dir: File) = File(dir, "speedcams.csv")
 
@@ -193,6 +196,7 @@ object SpeedMap {
             var i = lowerBound(d.index, k shl 32)
             while (i < d.index.size && (d.index[i] ushr 32) == k) {
                 val s = (d.index[i] and 0xFFFFFFFFL).toInt()
+                if (d.cls[roadOf(d, s)].toInt() == CLS_SERVICE) { i++; continue }  // двори — лише для мапи
                 val dist = segDist(qla, qlo, d.lat[s], d.lon[s], d.lat[s + 1], d.lon[s + 1], kx)
                 if (dist < bestD) { bestD = dist; best = s }
                 if (prefer >= 0 && dist < preferD && roadOf(d, s) == prefer) preferD = dist
@@ -294,6 +298,7 @@ object SpeedMap {
             while (i < d.index.size && (d.index[i] ushr 32) == k) {
                 val s = (d.index[i] and 0xFFFFFFFFL).toInt()
                 i++
+                if (d.cls[roadOf(d, s)].toInt() == CLS_SERVICE) continue  // двори — лише для мапи
                 val ax = (d.lon[s] - qlo) * kx; val ay = (d.lat[s] - qla) * ky
                 val bx = (d.lon[s + 1] - qlo) * kx; val by = (d.lat[s + 1] - qla) * ky
                 val dx = bx - ax; val dy = by - ay

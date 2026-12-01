@@ -9,6 +9,8 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.hypot
 import kotlin.math.sqrt
 
@@ -130,9 +132,10 @@ class MapView(ctx: Context) : View(ctx) {
             0xFFFFEE58.toInt(), // 70
             0xFFFFA726.toInt(), // 90
             0xFFEF5350.toInt(), // 110 і більше
+            0xFF9E9E9E.toInt(), // менше 50: двори, житлові зони (зб. 23)
         )
-        fun colorIdx(lim: Int): Int = when { lim <= 50 -> 0; lim <= 70 -> 1; lim <= 90 -> 2; else -> 3 }
-        val LEGEND = listOf("до 50 км/год" to 0, "70 км/год" to 1, "90 км/год" to 2, "110 км/год і більше" to 3)
+        fun colorIdx(lim: Int): Int = when { lim < 50 -> 4; lim <= 50 -> 0; lim <= 70 -> 1; lim <= 90 -> 2; else -> 3 }
+        val LEGEND = listOf("менше 50 (двори, житлові зони)" to 4, "50 км/год" to 0, "70 км/год" to 1, "90 км/год" to 2, "110 км/год і більше" to 3)
         /** Кнопки масштабу: ширина екрана ≈ стільки метрів. */
         val ZOOMS = intArrayOf(200, 500, 2000)
         fun legendColor(i: Int) = COLORS[i]
@@ -142,10 +145,28 @@ class MapView(ctx: Context) : View(ctx) {
     var zoomPreset = 1
         private set
     var onZoomPresetChanged: (() -> Unit)? = null
+    private var zoomAnim: android.animation.ValueAnimator? = null
+
+    /** Кнопка масштабу: плавний перехід ~350 мс (зб. 23), рівномірний у логарифмі масштабу. */
     fun setZoomPreset(i: Int) {
         zoomPreset = i
-        if (width > 0) mpp = (ZOOMS[i].toDouble() / width).coerceIn(0.1, 20.0)
-        onZoomPresetChanged?.invoke(); invalidate()
+        onZoomPresetChanged?.invoke()
+        if (width <= 0) return
+        val to = (ZOOMS[i].toDouble() / width).coerceIn(0.1, 20.0)
+        val from = mpp
+        zoomAnim?.cancel()
+        if (abs(ln(to / from)) < 0.01) { mpp = to; invalidate(); return }
+        zoomAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 350
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { a ->
+                if (zoomPreset != i) { cancel(); return@addUpdateListener }
+                val f = a.animatedValue as Float
+                mpp = exp(ln(from) + (ln(to) - ln(from)) * f)
+                invalidate()
+            }
+            start()
+        }
     }
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         super.onSizeChanged(w, h, ow, oh)
@@ -162,7 +183,7 @@ class MapView(ctx: Context) : View(ctx) {
         val lim = d.lim[r].toInt() and 0xFF
         val v = if (lim > 0 && d.src[r].toInt() != 0) lim else when (d.cls[r].toInt()) {
             1, 2 -> 130
-            13 -> 20
+            13, SpeedMap.CLS_SERVICE -> 20
             else -> {
                 val p = (d.start[r] + d.start[r + 1]) / 2
                 if (SpeedMap.inSettlement(d, d.lat[p], d.lon[p])) 50 else 90
@@ -174,6 +195,7 @@ class MapView(ctx: Context) : View(ctx) {
 
     private val scaleDet = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(det: ScaleGestureDetector): Boolean {
+            zoomAnim?.cancel()
             mpp = (mpp / det.scaleFactor).coerceIn(0.1, 20.0)
             if (zoomPreset != -1) { zoomPreset = -1; onZoomPresetChanged?.invoke() }
             invalidate(); return true

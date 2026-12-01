@@ -38,7 +38,7 @@ jobs:
       - name: Побудувати файли
         run: |
           set -e
-          HW=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link,unclassified,residential,living_street
+          HW=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link,unclassified,residential,living_street,service
           for R in dnipro_oblast ukraine; do
             osmium tags-filter $R.osm.pbf w/highway=$HW -o ${R}_roads.osm.pbf
             osmium tags-filter $R.osm.pbf place=city,town,village,hamlet -o ${R}_places.osm.pbf

@@ -45,6 +45,7 @@ HIGHWAY_CLASSES = [
     "motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link",
     "secondary", "secondary_link", "tertiary", "tertiary_link",
     "unclassified", "residential", "living_street",
+    "service",  # 14 — дворові проїзди, парковки (зб. 23): лише для мапи, ліміт і прив'язка їх не беруть
 ]
 CLASS_ID = {c: i + 1 for i, c in enumerate(HIGHWAY_CLASSES)}
 PLACE_ID = {"city": 1, "town": 2, "village": 3, "hamlet": 4}
