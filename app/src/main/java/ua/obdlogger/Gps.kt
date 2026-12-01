@@ -423,8 +423,9 @@ object SpeedAlert {
     private fun tone(times: Int) {
         try {
             val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90)
-            for (i in 0 until times) h.postDelayed({ tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 150) }, i * 300L)
-            h.postDelayed({ tg.release() }, times * 300L + 500)
+            // Довгий тон 500 мс (зб. 20: короткий було погано чути); між двома — пауза 250 мс.
+            for (i in 0 until times) h.postDelayed({ tg.startTone(ToneGenerator.TONE_DTMF_A, 500) }, i * 750L)
+            h.postDelayed({ tg.release() }, times * 750L + 500)
         } catch (_: Exception) {}
     }
 }

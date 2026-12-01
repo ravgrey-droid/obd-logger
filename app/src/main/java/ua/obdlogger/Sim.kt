@@ -21,6 +21,10 @@ object Sim {
         private set
     @Volatile var phaseName = ""
         private set
+    /** Пауза імітації: усе завмирає (швидкість, позиція, датчики, фаза). */
+    @Volatile var paused = false
+        private set
+    fun togglePause() { if (on) paused = !paused }
 
     private val h = Handler(Looper.getMainLooper())
     private const val DT = 0.5
@@ -62,6 +66,7 @@ object Sim {
     fun start(ctx: android.content.Context) {
         if (on) return
         on = true
+        paused = false
         prefs = Prefs(ctx.applicationContext)
         phase = 0; phaseT = 0.0; v = 0.0; t = 0.0; ect = 20.0; road = -1; errM = 0.0
         LoggerState.posLat.takeIf { !it.isNaN() }?.let { lat = it; lon = LoggerState.posLon }
@@ -78,6 +83,7 @@ object Sim {
     fun stop() {
         if (!on) return
         on = false
+        paused = false
         h.removeCallbacks(loop)
         LoggerState.connected = false
         LoggerState.gpsOn = false
@@ -99,7 +105,7 @@ object Sim {
     private val loop = object : Runnable {
         override fun run() {
             if (!on) return
-            try { step() } catch (_: Exception) {}
+            if (!paused) try { step() } catch (_: Exception) {}
             h.postDelayed(this, (DT * 1000).toLong())
         }
     }

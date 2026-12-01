@@ -38,6 +38,7 @@ class MapActivity : Activity() {
     private lateinit var camSign: LimitSign
     private lateinit var info: TextView
     private lateinit var recenter: TextView
+    private lateinit var pauseBtn: TextView
     private lateinit var battText: TextView
     private lateinit var battIcon: BatteryIcon
     private val zoomBtns = ArrayList<TextView>()
@@ -84,11 +85,14 @@ class MapActivity : Activity() {
         bar.addView(View(this), LinearLayout.LayoutParams(px(10), 1))
         sign = LimitSign(this)
         bar.addView(sign, LinearLayout.LayoutParams(px(56), px(56)))
-        speed = TextView(this).apply {
+        speed = StrokeText(this).apply {
             textSize = 34f; setTypeface(typeface, Typeface.BOLD); setTextColor(0xFFFFFFFF.toInt()); maxLines = 1
-            setPadding(px(12), 0, px(8), 0)
+            stroke = px(3).toFloat()
+            setPadding(px(10), 0, px(10), 0)
         }
-        bar.addView(speed, LinearLayout.LayoutParams(0, -2, 1f))
+        bar.addView(View(this), LinearLayout.LayoutParams(px(8), 1))
+        bar.addView(speed, LinearLayout.LayoutParams(-2, -2))
+        bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         bar.addView(circle("✕", 24f) { finish() }.apply { contentDescription = "До панелі" }, LinearLayout.LayoutParams(px(52), px(52)))
         root.addView(bar, lp(-1, -2, Gravity.TOP, px(8), px(8), px(8)))
 
@@ -106,6 +110,13 @@ class MapActivity : Activity() {
         battIcon = BatteryIcon(this)
         batt.addView(battText); batt.addView(battIcon, LinearLayout.LayoutParams(px(22), px(11)))
         root.addView(batt, lp(-2, -2, Gravity.TOP or Gravity.START, px(84), px(114)))
+
+        // Тестовий режим (імітація): під «⚠» — пауза / продовжити.
+        pauseBtn = circle("⏸", 22f) {
+            Sim.togglePause()
+            refresh()
+        }.apply { contentDescription = "Пауза імітації" }
+        root.addView(pauseBtn, lp(px(60), px(60), Gravity.TOP or Gravity.START, px(14), px(168)))
 
         // Праворуч: компас, «◎», масштаб.
         val compass = Compass(this)
@@ -291,6 +302,13 @@ class MapActivity : Activity() {
             if (it.leftMargin != m) { it.setMargins(m, m, m, m); map.layoutParams = it }
         }
         root.setBackgroundColor(if (bg != 0) bg else 0xFF000000.toInt())
+        // Фон поточної швидкості — колір перевищення (текст білий з чорною межею).
+        speed.background = if (bg != 0) GradientDrawable().apply { setColor(bg); cornerRadius = px(10).toFloat() } else null
+
+        pauseBtn.visibility = if (Sim.on) View.VISIBLE else View.GONE
+        pauseBtn.text = if (Sim.paused) "▶" else "⏸"
+        pauseBtn.contentDescription = if (Sim.paused) "Продовжити імітацію" else "Пауза імітації"
+        (pauseBtn.background as? GradientDrawable)?.setColor(if (Sim.paused) 0xFFF57C00.toInt() else 0xFF5A5A5A.toInt())
 
         // Заряд телефона.
         val bi = registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
@@ -307,7 +325,7 @@ class MapActivity : Activity() {
 
         // Рядок стану GPS — лише показ.
         info.text = when {
-            Sim.on -> "🧪 ${Sim.phaseName}\n" + LoggerState.gpsStatus +
+            Sim.on -> "🧪 ${if (Sim.paused) "ПАУЗА · " else ""}${Sim.phaseName}\n" + LoggerState.gpsStatus +
                 (if (LoggerState.posSrc == "dr") String.format(Locale.US, " · розрахунок ±%.0f м", LoggerState.posErr) else "") +
                 (if (LoggerState.gpsSpoof) " · ⚠ схоже на підміну GPS" else "")
             TestGps.on -> "🧪 Тест без авто: " + LoggerState.gpsStatus +
@@ -362,5 +380,30 @@ class Compass(ctx: android.content.Context) : View(ctx) {
         txt.textSize = r * 0.38f
         c.drawText("N", cx, cy - L - r * 0.02f + txt.textSize * 0.1f - r * 0.08f, txt)
         c.restore()
+    }
+}
+
+
+/** Текст з чорною межею — читається на будь-якому фоні (жовтому, червоному, мапі). */
+class StrokeText(ctx: android.content.Context) : TextView(ctx) {
+    var stroke = 6f
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        val l = layout
+        if (l != null && stroke > 0f) {
+            // Спершу контур чорним (той самий Layout), потім звичайний текст поверх.
+            val p = paint
+            val c = p.color
+            p.style = android.graphics.Paint.Style.STROKE
+            p.strokeWidth = stroke
+            p.strokeJoin = android.graphics.Paint.Join.ROUND
+            p.color = 0xFF000000.toInt()
+            canvas.save()
+            canvas.translate(compoundPaddingLeft.toFloat(), extendedPaddingTop.toFloat())
+            l.draw(canvas)
+            canvas.restore()
+            p.style = android.graphics.Paint.Style.FILL
+            p.color = c
+        }
+        super.onDraw(canvas)
     }
 }
