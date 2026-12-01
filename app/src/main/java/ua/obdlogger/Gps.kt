@@ -181,7 +181,9 @@ class Gps(private val ctx: Context, private val store: LogStore) : LocationListe
         val acc = if (loc.hasAccuracy()) loc.accuracy.toDouble() else Double.NaN
         val spd = if (loc.hasSpeed()) loc.speed * 3.6 else Double.NaN
         val brg = if (loc.hasBearing() && !spd.isNaN() && spd > 5) loc.bearing.toDouble() else Double.NaN
-        val f = Nav.Fix(System.currentTimeMillis(), loc.latitude, loc.longitude, acc, spd, brg)
+        val healthy = loc.provider == LocationManager.GPS_PROVIDER && !acc.isNaN() && acc <= 15 &&
+            satUsed >= 6 && !cn0Avg.isNaN() && cn0Avg in 20.0..40.0
+        val f = Nav.Fix(System.currentTimeMillis(), loc.latitude, loc.longitude, acc, spd, brg, healthy)
         if (loc.provider == LocationManager.NETWORK_PROVIDER) { netFix = f; return }
         gpsFix = f
         LoggerState.gpsSpeed = spd

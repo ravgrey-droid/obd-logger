@@ -14,7 +14,12 @@ import kotlin.math.sin
  */
 class Nav(private val drEnabled: Boolean) {
 
-    class Fix(val t: Long, val lat: Double, val lon: Double, val acc: Double, val speed: Double, val bearing: Double)
+    /**
+     * [healthy] — «здоровий» фікс (зб. 24): точність ≤ 15 м, ≥ 6 супутників у фіксі, звичайний сигнал 20–40 дБ
+     * (підміна зазвичай дає сильніший). Такому фіксу віримо, навіть якщо розрахунок далеко (розрахунок міг заблукати).
+     */
+    class Fix(val t: Long, val lat: Double, val lon: Double, val acc: Double, val speed: Double, val bearing: Double,
+              val healthy: Boolean = false)
 
     /** Результат такту. src: "gps" / "dr" (розрахунок) / "net" (мережа) / "" (позиції немає). */
     class Out(
@@ -113,7 +118,9 @@ class Nav(private val drEnabled: Boolean) {
                 good++; bad = 0
                 // Після підміни довіряємо знову лише після 5 узгоджених фіксів поспіль
                 // (10 — якщо порівнювати нема з чим).
-                if (spoof && good < (if (!lat.isNaN() && errM < MAX_ERR) 5 else 10)) note = "чекаю підтвердження"
+                // Здорові фікси (зб. 24) — досить 2 поспіль.
+                val need = if (fix.healthy && !obd.isNaN()) 2 else if (!lat.isNaN() && errM < MAX_ERR) 5 else 10
+                if (spoof && good < need) note = "чекаю підтвердження"
                 else { spoof = false; accepted = true }
             } else {
                 good = 0; bad++
@@ -182,13 +189,16 @@ class Nav(private val drEnabled: Boolean) {
             val v = obd * speedK
             if (abs(f.speed - v) > maxOf(15.0, 0.25 * v)) return "швидкість ≠ OBD"
         }
-        if (!lat.isNaN() && errM < MAX_ERR) {
+        // Здоровий фікс зі швидкістю, що збігається з OBD, — не відкидаємо через «стрибок» / курс:
+        // 01.12 19:38 GPS (±4–11 м, 7–27 супутників, 33 дБ) 43 с відкидався, бо розрахунок був на ~150 м убік.
+        val trusted = f.healthy && !obd.isNaN() && !f.speed.isNaN()
+        if (!trusted && !lat.isNaN() && errM < MAX_ERR) {
             val d = dist(lat, lon, f.lat, f.lon)
             val lim = 100.0 + (if (f.acc.isNaN()) 30.0 else f.acc) + errM
             if (obd.isNaN()) { if (d > 70.0 * dt + lim) return "стрибок" }
             else if (d > lim) return "стрибок"
         }
-        if (!obd.isNaN() && obd > 30 && !f.bearing.isNaN() && !heading.isNaN() && !lat.isNaN()
+        if (!trusted && !obd.isNaN() && obd > 30 && !f.bearing.isNaN() && !heading.isNaN() && !lat.isNaN()
             && angleDiff(f.bearing, heading) > 60) return "курс ≠ гіроскоп"
         if (net != null && dist(net.lat, net.lon, f.lat, f.lon) > 5000 + net.acc) return "далеко від мережі"
         return ""

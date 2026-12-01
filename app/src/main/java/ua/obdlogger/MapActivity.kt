@@ -128,10 +128,12 @@ class MapActivity : Activity() {
         root.addView(compass, lp(px(52), px(52), Gravity.TOP or Gravity.END, 0, px(96), px(16)))
         map.onFrame = { compass.bearing = map.bearing; compass.mode = map.rotMode }
 
-        recenter = circle("◎", 26f) { map.recenter() }.apply { contentDescription = "Де я" }
+        // «Де я» — значок-приціл як на макеті 6 (зб. 24): коло, точка в центрі, 4 риски назовні.
+        val aim = AimDrawable(resources.displayMetrics.density)
+        recenter = circle("", 26f) { map.recenter() }.apply { contentDescription = "Де я"; foreground = aim }
         root.addView(recenter, lp(px(52), px(52), Gravity.TOP or Gravity.END, 0, px(158), px(16)))
-        // «◎» видно завжди; коли мапа не стежить за позицією — блакитна.
-        map.onFollowChanged = { f -> recenter.setTextColor(if (f) 0xFFFFFFFF.toInt() else 0xFF29B6F6.toInt()) }
+        // Видно завжди; коли мапа не стежить за позицією — блакитний.
+        map.onFollowChanged = { f -> aim.color = if (f) 0xFFFFFFFF.toInt() else 0xFF29B6F6.toInt(); recenter.invalidate() }
 
         val zoom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         for ((i, z) in MapView.ZOOMS.withIndex()) {
@@ -407,4 +409,27 @@ class StrokeText(ctx: android.content.Context) : TextView(ctx) {
         }
         super.onDraw(canvas)
     }
+}
+
+
+/** Значок «де я» (макет 6): у полі 24×24 — коло r 7, точка r 2.5, риски 1–5 і 19–23; розмір 28 dp по центру. */
+class AimDrawable(private val dens: Float) : android.graphics.drawable.Drawable() {
+    var color = 0xFFFFFFFF.toInt()
+    private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    override fun draw(c: android.graphics.Canvas) {
+        val b = bounds
+        val s = 28 * dens / 24f
+        val cx = b.exactCenterX(); val cy = b.exactCenterY()
+        p.color = color
+        p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = 2 * s; p.strokeCap = android.graphics.Paint.Cap.BUTT
+        c.drawCircle(cx, cy, 7 * s, p)
+        c.drawLine(cx, cy - 11 * s, cx, cy - 7 * s, p); c.drawLine(cx, cy + 7 * s, cx, cy + 11 * s, p)
+        c.drawLine(cx - 11 * s, cy, cx - 7 * s, cy, p); c.drawLine(cx + 7 * s, cy, cx + 11 * s, cy, p)
+        p.style = android.graphics.Paint.Style.FILL
+        c.drawCircle(cx, cy, 2.5f * s + s, p)
+    }
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
 }
