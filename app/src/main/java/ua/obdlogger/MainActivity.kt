@@ -843,8 +843,32 @@ class MainActivity : Activity() {
         rgT.check(200 + Events.TIMINGS.indexOf(e.timing).coerceAtLeast(0))
         box.addView(rgT)
 
-        val note = EditText(this).apply { hint = "Коментар (необов'язково)"; setText(e.note) }
-        box.addView(note)
+        // Коментар — поле-кнопка; текст вводиться в окремому вікні (зб. 21, макет 8a).
+        box.addView(TextView(this).apply {
+            text = "Коментар"; setTypeface(typeface, Typeface.BOLD); setPadding(0, px(8), 0, px(6))
+        })
+        var noteText = e.note
+        val note = TextView(this).apply {
+            textSize = 15f; minHeight = px(64)
+            setPadding(px(14), px(10), px(14), px(10))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFFFFFFFF.toInt()); cornerRadius = px(14).toFloat(); setStroke(px(1), 0xFF79747E.toInt())
+            }
+            isClickable = true
+        }
+        fun showNote() {
+            note.text = if (noteText.isEmpty()) "✎  Додати коментар" else "$noteText  ✎"
+            note.setTextColor(if (noteText.isEmpty()) 0xFF1565C0.toInt() else 0xFF1C1B1F.toInt())
+        }
+        showNote()
+        note.setOnClickListener {
+            val sub = buildString {
+                options.getOrNull(rgP.checkedRadioButtonId - 100)?.let { append(it) }
+                Events.TIMINGS.getOrNull(rgT.checkedRadioButtonId - 200)?.let { if (isNotEmpty()) append(" · "); append(it.lowercase()) }
+            }
+            commentDialog("Коментар до події ${tf.format(Date(e.t))}", sub, noteText) { noteText = it; showNote() }
+        }
+        box.addView(note, LinearLayout.LayoutParams(-1, -2))
 
         AlertDialog.Builder(this)
             .setTitle("Подія ${tf.format(Date(e.t))}")
@@ -852,7 +876,7 @@ class MainActivity : Activity() {
             .setPositiveButton("Зберегти") { _, _ ->
                 e.problem = options.getOrNull(rgP.checkedRadioButtonId - 100) ?: ""
                 e.timing = Events.TIMINGS.getOrNull(rgT.checkedRadioButtonId - 200) ?: ""
-                e.note = note.text.toString().trim()
+                e.note = noteText.trim()
                 if (!e.described) {
                     toast("Виберіть проблему або напишіть коментар")
                 } else {
@@ -864,6 +888,44 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Назад") { _, _ -> after() }
             .show()
+    }
+
+    /** Окреме вікно для коментаря: велике поле, клавіатура одразу, курсор у кінці. */
+    private fun commentDialog(title: String, sub: String, initial: String, done: (String) -> Unit) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(20), px(4), px(20), px(4))
+        }
+        if (sub.isNotEmpty()) box.addView(TextView(this).apply {
+            text = sub; textSize = 13f; setTextColor(0xFF49454F.toInt()); setPadding(0, 0, 0, px(10))
+        })
+        val ed = EditText(this).apply {
+            setText(initial)
+            hint = "Що саме, коли, за яких умов…"
+            textSize = 18f
+            gravity = Gravity.TOP or Gravity.START
+            minLines = 6; maxLines = 12
+            isVerticalScrollBarEnabled = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setSelection(text.length)
+        }
+        box.addView(ed, LinearLayout.LayoutParams(-1, -2))
+        val dlg = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(box)
+            .setPositiveButton("Готово") { _, _ -> done(ed.text.toString()) }
+            .setNegativeButton("Скасувати", null)
+            .setNeutralButton("Очистити", null)
+            .create()
+        dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { ed.setText("") }
+            ed.requestFocus()
+        }
+        dlg.show()
     }
 
     // ---------------- Експорт ----------------
