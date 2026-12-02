@@ -24,6 +24,7 @@ class DashboardActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var battIcon: BatteryIcon
     private lateinit var battText: TextView
+    private lateinit var clock: android.widget.TextClock
     private lateinit var topSign: LimitSign
     private lateinit var prefs: Prefs
     private val handler = Handler(Looper.getMainLooper())
@@ -54,8 +55,15 @@ class DashboardActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
         }
+        // Годинник перед зарядом (зб. 25, макет 5).
+        clock = android.widget.TextClock(this).apply {
+            format24Hour = "HH:mm"; format12Hour = "HH:mm"
+            textSize = 18f; setTypeface(typeface, android.graphics.Typeface.BOLD); isSingleLine = true
+            setPadding(0, 0, px(12), 0)
+        }
         battText = TextView(this).apply { textSize = 18f; setPadding(0, 0, px(8), 0); isSingleLine = true; minEms = 3; gravity = Gravity.END }
         battIcon = BatteryIcon(this)
+        batt.addView(clock)
         batt.addView(battText)
         batt.addView(battIcon, LinearLayout.LayoutParams(px(36), px(18)))
         right.addView(batt, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -71,7 +79,7 @@ class DashboardActivity : Activity() {
             isClickable = true
             setOnClickListener { finish() }
         }, LinearLayout.LayoutParams(px(68), px(68)).apply { topMargin = px(10) })
-        top.addView(right, android.widget.FrameLayout.LayoutParams(px(150), -2, Gravity.TOP or Gravity.END))
+        top.addView(right, android.widget.FrameLayout.LayoutParams(px(220), -2, Gravity.TOP or Gravity.END))
         root.addView(top, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
@@ -166,6 +174,7 @@ class DashboardActivity : Activity() {
         }
         battIcon.color = fg
         battText.setTextColor(fg)
+        clock.setTextColor(fg)
     }
 
     override fun onResume() { super.onResume(); handler.post(tick) }

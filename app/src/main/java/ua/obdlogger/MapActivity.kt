@@ -106,6 +106,12 @@ class MapActivity : Activity() {
             setPadding(px(8), px(4), px(8), px(4))
             background = GradientDrawable().apply { setColor(0x99000000.toInt()); cornerRadius = px(10).toFloat() }
         }
+        // Годинник перед зарядом (зб. 25, макет 6).
+        batt.addView(android.widget.TextClock(this).apply {
+            format24Hour = "HH:mm"; format12Hour = "HH:mm"
+            textSize = 12f; setTypeface(typeface, android.graphics.Typeface.BOLD); setTextColor(0xFFFFFFFF.toInt())
+            setPadding(0, 0, px(6), 0)
+        })
         battText = TextView(this).apply { textSize = 12f; setTextColor(0xFFDDDDDD.toInt()); setPadding(0, 0, px(5), 0) }
         battIcon = BatteryIcon(this)
         batt.addView(battText); batt.addView(battIcon, LinearLayout.LayoutParams(px(22), px(11)))
